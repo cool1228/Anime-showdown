@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Saitama Showdown</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b0d1a">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Russo+One&family=Rajdhani:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }
+</script>
+</head>
+<body>
+<div id="app">
+  <canvas id="gl"></canvas>
+
+  <!-- screen-space effects -->
+  <div id="fx-vignette"></div>
+  <div id="fx-speed"></div>
+  <div id="fx-flash"></div>
+  <div id="fx-invert"></div>
+  <div id="floaters"></div>
+
+  <!-- LOADING -->
+  <div id="loading" class="screen show">
+    <div class="load-card">
+      <div class="logo">SAITAMA<span>SHOWDOWN</span></div>
+      <div class="bar"><i id="load-bar"></i></div>
+      <div id="load-text">Loading fighter…</div>
+      <div id="load-error" hidden>
+        <p id="load-error-msg"></p>
+        <button id="load-retry" class="btn">RETRY</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CHARACTER SELECT -->
+  <div id="select" class="screen">
+    <div class="sel-top">
+      <div class="sel-title">SELECT YOUR FIGHTER</div>
+      <button class="icon-btn" id="btn-mute-sel" aria-label="Sound">🔊</button>
+    </div>
+    <div class="sel-left">
+      <div id="cards"></div>
+      <div class="card-info">
+        <div class="ci-name" id="ci-name">SAITAMA</div>
+        <div class="ci-sub" id="ci-sub">THE HERO</div>
+        <div class="stat"><b>POWER</b><i style="--v:100%"></i></div>
+        <div class="stat"><b>SPEED</b><i style="--v:78%"></i></div>
+        <div class="stat"><b>GUARD</b><i style="--v:64%"></i></div>
+        <div class="moves">
+          <div><em>ATTACK</em> Normal Punch ×3</div>
+          <div><em>HEAVY</em> Serious Punch</div>
+          <div><em>SPECIAL</em> Consecutive Normal Punches</div>
+          <div><em>ULTIMATE</em> Serious Series</div>
+        </div>
+      </div>
+    </div>
+    <div class="sel-right">
+      <div class="cpu-tag">CPU OPPONENT</div>
+      <div class="diff" id="diff">
+        <button data-d="easy">EASY</button>
+        <button data-d="normal" class="on">NORMAL</button>
+        <button data-d="hard">HARD</button>
+      </div>
+    </div>
+    <div class="sel-bottom">
+      <button id="btn-fight" class="btn big">FIGHT!</button>
+      <div class="hint" id="sel-hint"></div>
+    </div>
+  </div>
+
+  <!-- VERSUS -->
+  <div id="versus" class="screen">
+    <div class="vs-panel left"><div class="vs-tag">PLAYER 1</div><div class="vs-name" id="vs-n1">SAITAMA</div></div>
+    <div class="vs-mid">VS</div>
+    <div class="vs-panel right"><div class="vs-tag" id="vs-tag2">CPU · NORMAL</div><div class="vs-name" id="vs-n2">SAITAMA</div></div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div class="hud-top">
+      <div class="hp-wrap left">
+        <div class="name-row"><span id="hud-n1">SAITAMA</span><span class="pips" id="pips1"></span></div>
+        <div class="hp"><i class="trail" id="hp1t"></i><i class="fill" id="hp1"></i></div>
+        <div class="en"><i id="en1"></i><span id="en1-label">ENERGY</span></div>
+      </div>
+      <div class="center-col">
+        <div id="timer">99</div>
+        <button id="btn-pause" class="icon-btn" aria-label="Pause">❚❚</button>
+      </div>
+      <div class="hp-wrap right">
+        <div class="name-row"><span class="pips" id="pips2"></span><span id="hud-n2">SAITAMA · CPU</span></div>
+        <div class="hp"><i class="trail" id="hp2t"></i><i class="fill" id="hp2"></i></div>
+        <div class="en"><i id="en2"></i><span>ENERGY</span></div>
+      </div>
+    </div>
+    <div id="combo" class="combo"><b id="combo-n">0</b><span>HITS</span><em id="combo-d"></em></div>
+    <div id="banner"></div>
+    <div id="banner-sub"></div>
+  </div>
+
+  <!-- TOUCH CONTROLS -->
+  <div id="touch">
+    <div class="pad">
+      <button class="tbtn move" data-hold="left"  style="--l:0;--b:4">◀</button>
+      <button class="tbtn move" data-hold="right" style="--l:19;--b:4">▶</button>
+      <button class="tbtn depth" data-hold="up"   style="--l:3;--b:24">▲</button>
+      <button class="tbtn depth" data-hold="down" style="--l:20;--b:24">▼</button>
+    </div>
+    <div class="cluster">
+      <button class="tbtn atk"  data-press="light"   style="--r:1;--b:2"><b>ATTACK</b></button>
+      <button class="tbtn hvy"  data-press="heavy"   style="--r:20;--b:4"><b>HEAVY</b><u></u></button>
+      <button class="tbtn spc"  data-press="special" style="--r:2;--b:23"><b>SPECIAL</b><u></u></button>
+      <button class="tbtn ult"  data-press="ult"     style="--r:19;--b:24"><b>ULT</b><u></u></button>
+      <button class="tbtn jmp"  data-press="jump"    style="--r:36;--b:9"><b>JUMP</b></button>
+      <button class="tbtn blk"  data-hold="block"    style="--r:35;--b:25"><b>BLOCK</b></button>
+      <button class="tbtn dge"  data-press="dodge"   style="--r:48;--b:17"><b>DODGE</b><u></u></button>
+    </div>
+  </div>
+
+  <!-- PAUSE -->
+  <div id="pause" class="screen">
+    <div class="panel">
+      <div class="panel-title">PAUSED</div>
+      <button class="btn" id="btn-resume">RESUME</button>
+      <button class="btn" id="btn-restart">RESTART MATCH</button>
+      <button class="btn" id="btn-quit">CHARACTER SELECT</button>
+      <button class="btn ghost" id="btn-mute">SOUND: ON</button>
+      <button class="btn ghost" id="btn-touch">TOUCH CONTROLS: AUTO</button>
+      <div class="keys">
+        <b>Keyboard</b> A/D or ←/→ move · W/S depth · Space jump · J attack · K heavy · L special · U ultimate · Shift block · Q dodge · Esc pause
+      </div>
+    </div>
+  </div>
+
+  <!-- RESULT -->
+  <div id="result" class="screen">
+    <div class="panel result">
+      <div id="res-title">VICTORY</div>
+      <div id="res-sub"></div>
+      <div id="res-stats"></div>
+      <div class="row">
+        <button class="btn big" id="btn-rematch">REMATCH</button>
+        <button class="btn" id="btn-select">CHARACTER SELECT</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="rotate"><div>↻<br>Rotate your phone to landscape for the best fight</div></div>
+</div>
+<script type="module" src="game.js"></script>
+</body>
+</html>
