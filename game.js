@@ -1,6 +1,6 @@
 /* =====================================================================
-   SAITAMA SHOWDOWN  —  3D side-view fighting game (Three.js)
-   Player (Saitama)  vs  CPU (Saitama)
+   ANIME SHOWDOWN  —  3D side-view fighting game (Three.js)
+   Pick a fighter (Saitama or Goku); the CPU fights as the other one.
    Everything is in this one file, organised in numbered sections.
    ===================================================================== */
 import * as THREE from 'three';
@@ -11,16 +11,25 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 /* ---------------------------------------------------------------------
    1. CONFIG
    --------------------------------------------------------------------- */
-// To add / swap fighters: edit this list (the GLB must have a Mixamo-style rig;
-// animation names used by the combat system are listed in CLIPS below).
+// To add / swap fighters: edit this list (the GLB must have a Mixamo-style rig).
+// A fighter that has no combat animations of its own (like Goku, who only ships with an Idle)
+// sets  borrow: 'saitama'  and gets Saitama's clips retargeted onto his skeleton at load time.
+// `fx` = the colours of that fighter's energy effects, `moves` = key into MOVESETS (section 7).
 const CHARACTERS = [
-  { id: 'saitama', name: 'SAITAMA', title: 'THE HERO', file: 'assets/characters/saitama.glb', height: 1.75,
+  { id: 'saitama', name: 'SAITAMA', title: 'THE HERO', file: 'assets/characters/saitama.glb', height: 1.75, moves: 'saitama',
     stats: { power: 100, speed: 78, guard: 64 },
-    kit: { light: 'NORMAL PUNCH', heavy: 'SERIOUS PUNCH', special: 'CONSECUTIVE PUNCHES', ult: 'SERIOUS SERIES' },
-    desc: { light: 'Fast 3-hit string with a launching finisher', heavy: 'Charged, cinematic one-shot with super armor', special: 'Accelerating barrage of mixed punches · 30 EN', ult: 'Full-energy cinematic finisher · 100 EN' } },
+    fx: { main: 0xfff0b0, hit: 0xfff2c0, ring: 0xffe9a0, glow: [1, .88, .5] },
+    kit: { light: 'NORMAL PUNCH', heavy: 'SERIOUS PUNCH', special: 'CONSECUTIVE PUNCHES', ult: 'SERIOUS SERIES', ultJp: 'マジシリーズ', heavyJp: 'マジパンチ' },
+    desc: { light: 'Fast 3-hit string with a launching finisher', heavy: 'Charged, cinematic one-shot with super armor', special: 'Accelerating barrage of mixed punches · 30 EN', ult: 'Full-energy cinematic finisher · 100 EN' },
+    lines: { win: 'ONE PUNCH WAS ENOUGH… ALMOST', lose: 'EVEN HEROES NEED TRAINING' } },
+  { id: 'goku', name: 'GOKU', title: 'SAIYAN WARRIOR', file: 'assets/characters/goku.glb', height: 1.86, moves: 'goku', borrow: 'saitama', portraitDist: 2.2, portraitDy: .1, renameBones: true, idleYaw: -.55,
+    stats: { power: 88, speed: 96, guard: 56 },
+    fx: { main: 0x9fe4ff, hit: 0xd8f6ff, ring: 0x7fd0ff, beam: 0x2f9bff, glow: [.45, .82, 1] },
+    kit: { light: 'SAIYAN COMBO', heavy: 'KAMEHAMEHA', special: 'KI BLAST BARRAGE', ult: 'SPIRIT BOMB', ultJp: '元気玉', heavyJp: 'かめはめ波' },
+    desc: { light: 'Jab, cross, then a launching spin kick', heavy: 'Charged cinematic energy beam, travels the whole arena', special: 'Rapid-fire ki blasts from range or point blank · 30 EN', ult: 'Gather energy, hurl a giant sphere · 100 EN' },
+    lines: { win: 'THE POWER OF A SAIYAN!', lose: 'TIME TO TRAIN HARDER' } },
 ];
 const ROSTER_SLOTS = 3;           // select screen shows empty slots as OPEN SLOT until a fighter is added above
-const CPU_TINT = true;             // tint the CPU's copy so you can tell the two Saitamas apart
 const ARENA_X = 8.6;               // half width of the arena
 const ARENA_Z = 1.45;              // half depth (limited 3D depth movement)
 const MAX_HP = 1000;
@@ -372,7 +381,7 @@ const fx = {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: crackTexes[i % 3], transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
       m.rotation.x = -Math.PI / 2; m.position.y = .015; m.visible = false; scene.add(m); this.cracks.push({ m, t: 0, size: 3, life: 0 });
     }
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 8; i++) {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: streakTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
       m.visible = false; scene.add(m); this.waves.push({ m, life: 0, max: 1, len: 5, h: 2 });
     }
@@ -396,9 +405,9 @@ const fx = {
   dust(x, y, z, n, spread = 1.5, up = 1.5, size = .9) {
     for (let i = 0; i < n; i++) smokeP.emit(x + rnd(-.3, .3), y, z + rnd(-.3, .3), rnd(-spread, spread), rnd(.2, up), rnd(-.5, .5), rnd(.6, 1.3), size * .5, size * 1.6, .62, .55, .5, -.4, 1.5);
   },
-  wave(x, y, z, dir, len, h, life = .5) {
+  wave(x, y, z, dir, len, h, life = .5, color = 0xfff2c0) {
     const w = this.waves.find((k) => k.life <= 0) || this.waves[0];
-    w.len = len; w.h = h; w.life = w.max = life; w.dir = dir; w.m.visible = true; w.m.position.set(x, y, z); w.m.scale.set(len * dir, h, 1); w.m.material.color.set(0xfff2c0);
+    w.len = len; w.h = h; w.life = w.max = life; w.dir = dir; w.m.visible = true; w.m.position.set(x, y, z); w.m.scale.set(len * dir, h, 1); w.m.material.color.set(color);
     return w;
   },
   impact(p, pow, dir, color = 0xffe9a0) {
@@ -429,6 +438,26 @@ const fx = {
 };
 fx.init();
 
+/* ki energy visuals: projectiles ("shots"), the Kamehameha beam and the Spirit Bomb sphere */
+function beamTexture() {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64; const g = c.getContext('2d');
+  const h = g.createLinearGradient(0, 0, 256, 0); h.addColorStop(0, 'rgba(255,255,255,.55)'); h.addColorStop(.85, 'rgba(255,255,255,.9)'); h.addColorStop(1, 'rgba(255,255,255,1)');
+  g.fillStyle = h; g.fillRect(0, 0, 256, 64); g.globalCompositeOperation = 'destination-in';
+  const v = g.createLinearGradient(0, 0, 0, 64); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(.28, 'rgba(0,0,0,.75)'); v.addColorStop(.5, 'rgba(0,0,0,1)'); v.addColorStop(.72, 'rgba(0,0,0,.75)'); v.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = v; g.fillRect(0, 0, 256, 64);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const beamTex = beamTexture();
+const glowSprite = (color, op = 1) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: op, fog: false })); sp.visible = false; scene.add(sp); return sp; };
+const kiShots = { items: [], k: 0 };
+for (let i = 0; i < 16; i++) kiShots.items.push({ o: glowSprite(0xffffff, .85), i: glowSprite(0xffffff, 1), on: false });
+const kiBeams = [];
+for (let i = 0; i < 2; i++) {
+  const plane = (op) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })); m.visible = false; scene.add(m); return m; };
+  kiBeams.push({ o: plane(.8), i: plane(1), head: glowSprite(0xffffff, 1), tail: glowSprite(0xffffff, .9), on: false });
+}
+const bombVis = { o: glowSprite(0x7fd0ff, .9), i: glowSprite(0xffffff, 1), halo: glowSprite(0x4fa8ff, .45) };
+
 // screen-space CSS effects
 const cssFx = {
   flash(op = .85, ms = 120) { const e = $('#fx-flash'); e.style.transition = 'none'; e.style.opacity = op; requestAnimationFrame(() => { e.style.transition = `opacity ${ms}ms ease-out`; e.style.opacity = 0; }); },
@@ -453,21 +482,93 @@ function prepClip(clip) {
   for (const t of c.tracks) if (/Hips\.position$/.test(t.name)) { const v = t.values, x0 = v[0], z0 = v[2]; for (let i = 0; i < v.length; i += 3) { v[i] -= x0; v[i + 2] -= z0; } }
   return c;
 }
+const stripNum = (n) => (n.startsWith('mixamorig') ? n.replace(/_\d+$/, '') : n);
 function loadCharacter(def) {
   return new Promise((resolve, reject) => {
     new GLTFLoader().load(def.file, (gltf) => {
       const root = gltf.scene;
+      // some exports number their bones (mixamorigHips_01) – strip that so every rig uses the same bone names
+      if (def.renameBones) {
+        root.traverse((o) => { o.name = stripNum(o.name); });
+        for (const a of gltf.animations) for (const t of a.tracks) { const i = t.name.indexOf('.'); t.name = stripNum(t.name.slice(0, i)) + t.name.slice(i); }
+      }
       root.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3());
       const scale = def.height / (size.y || 1);
+      const raw = {}; for (const a of gltf.animations) raw[a.name] = a;
       const clips = {}; for (const a of gltf.animations) clips[a.name] = prepClip(a);
       const meshes = []; root.traverse((o) => { if (o.isMesh || o.isSkinnedMesh) meshes.push(o); });
       const info = { names: gltf.animations.map((a) => a.name), meshes: meshes.length, height: size.y, scale };
-      console.info('[Saitama Showdown] model loaded', def.file, info);
-      resolve({ def, scene: root, clips, scale, info });
+      console.info('[Anime Showdown] model loaded', def.file, info);
+      resolve({ def, scene: root, clips, raw, scale, info });
     }, (e) => { if (e.lengthComputable) loadUI.progress(e.loaded / e.total, `Loading ${def.name}… ${(e.loaded / 1048576).toFixed(1)} / ${(e.total / 1048576).toFixed(1)} MB`); else loadUI.progress(0.5, `Loading ${def.name}… ${(e.loaded / 1048576).toFixed(1)} MB`); },
     (err) => reject(new Error(`Failed to load "${def.file}".\n${err && err.message ? err.message : err}\n\nMake sure the file exists at ${def.file} and that you are opening the game through a web server (not by double-clicking index.html).`)));
   });
+}
+
+/* Animation retargeting: copies a clip from one Mixamo-style skeleton onto another whose bones point
+   in different directions at rest (e.g. an A-pose rig -> a T-pose rig). It works in world space:
+   delta = (animated world rotation) * (source rest world rotation)^-1, applied on top of the
+   target's rest world rotation, then converted back to the target's local bone rotations. */
+const RT_BONES = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'LeftShoulder', 'LeftArm', 'LeftForeArm', 'LeftHand', 'RightShoulder', 'RightArm', 'RightForeArm', 'RightHand',
+  'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'LeftToeBase', 'RightUpLeg', 'RightLeg', 'RightFoot', 'RightToeBase'].map((n) => 'mixamorig' + n);
+const RT_PARENT = (b) => ({ Spine: 'Hips', Spine1: 'Spine', Spine2: 'Spine1', Neck: 'Spine2', Head: 'Neck', LeftShoulder: 'Spine2', LeftArm: 'LeftShoulder', LeftForeArm: 'LeftArm', LeftHand: 'LeftForeArm',
+  RightShoulder: 'Spine2', RightArm: 'RightShoulder', RightForeArm: 'RightArm', RightHand: 'RightForeArm', LeftUpLeg: 'Hips', LeftLeg: 'LeftUpLeg', LeftFoot: 'LeftLeg', LeftToeBase: 'LeftFoot',
+  RightUpLeg: 'Hips', RightLeg: 'RightUpLeg', RightFoot: 'RightLeg', RightToeBase: 'RightFoot' }[b.slice(9)]);
+const RT_PARENT_NAME = (b) => { const p = RT_PARENT(b); return p ? 'mixamorig' + p : null; };
+function restPose(scene) {
+  scene.updateMatrixWorld(true); const r = { q: {}, parentQ: {}, hips: null };
+  scene.traverse((o) => { if (!o.isBone || !RT_BONES.includes(o.name)) return; r.q[o.name] = o.getWorldQuaternion(new THREE.Quaternion()); r.parentQ[o.name] = o.parent.getWorldQuaternion(new THREE.Quaternion()); if (o.name === 'mixamorigHips') r.hips = o.position.clone(); });
+  return r;
+}
+function retargetClip(src, dst, name, fps = 30) {
+  const raw = src.raw[name]; if (!raw) return null;
+  const root = SkeletonUtils.clone(src.scene), sb = {}; root.traverse((o) => { if (o.isBone) sb[o.name] = o; });
+  const sRest = src.rest, dRest = dst.rest, k = dRest.hips.y / sRest.hips.y;
+  const mixer = new THREE.AnimationMixer(root), act = mixer.clipAction(raw); act.setLoop(THREE.LoopOnce, 1); act.clampWhenFinished = true; act.play();
+  const n = Math.max(2, Math.ceil(raw.duration * fps) + 1), times = [], qv = {}, pv = []; for (const b of RT_BONES) qv[b] = [];
+  const inv = new THREE.Quaternion();
+  for (let i = 0; i < n; i++) {
+    const t = Math.min(raw.duration, i / fps); times.push(t); mixer.setTime(t); root.updateMatrixWorld(true);
+    const W = {};
+    for (const b of RT_BONES) {
+      const w = sb[b].getWorldQuaternion(new THREE.Quaternion());
+      W[b] = w.multiply(inv.copy(sRest.q[b]).invert()).multiply(dRest.q[b]);              // target world rotation
+      const par = RT_PARENT_NAME(b), pq = par ? W[par] : dRest.parentQ[b];
+      const l = new THREE.Quaternion().copy(pq).invert().multiply(W[b]); qv[b].push(l.x, l.y, l.z, l.w);
+    }
+    const hp = sb.mixamorigHips.position; pv.push(dRest.hips.x + (hp.x - sRest.hips.x) * k, dRest.hips.y + (hp.y - sRest.hips.y) * k, dRest.hips.z + (hp.z - sRest.hips.z) * k);
+  }
+  const tracks = RT_BONES.map((b) => new THREE.QuaternionKeyframeTrack(b + '.quaternion', times, qv[b]));
+  tracks.push(new THREE.VectorKeyframeTrack('mixamorigHips.position', times, pv));
+  // fingers are not animated by the source clip: hold the target's own relaxed idle hand pose
+  const idle = dst.raw.Idle;
+  if (idle) for (const t of idle.tracks) if (/Hand(Thumb|Index|Middle|Ring|Pinky)\d\.quaternion$/.test(t.name)) tracks.push(new THREE.QuaternionKeyframeTrack(t.name, [0, raw.duration], [...t.values.slice(0, 4), ...t.values.slice(0, 4)]));
+  return new THREE.AnimationClip(name, raw.duration, tracks);
+}
+// turn the borrowed-skeleton fighters' own Idle so the stance faces the camera-side of the arena nicely
+function faceIdle(asset, yaw) {
+  const idle = asset.raw.Idle; if (!idle || yaw == null) return;
+  const tr = idle.tracks.find((t) => t.name === 'mixamorigHips.quaternion'); if (!tr) return;
+  const q0 = new THREE.Quaternion().fromArray(tr.values, 0), f = new THREE.Vector3(0, 0, 1).applyQuaternion(q0), cur = Math.atan2(f.x, f.z);
+  const d = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw - cur), q = new THREE.Quaternion();
+  for (let i = 0; i < tr.values.length; i += 4) { q.fromArray(tr.values, i).premultiply(d).toArray(tr.values, i); }
+  const pt = idle.tracks.find((t) => t.name === 'mixamorigHips.position');
+  if (pt) for (let i = 0; i < pt.values.length; i += 3) { const v = new THREE.Vector3().fromArray(pt.values, i).applyQuaternion(d); v.toArray(pt.values, i); }
+  asset.clips.Idle = prepClip(idle);
+}
+function buildBorrowedClips(assets) {
+  for (const c of CHARACTERS) {
+    if (!c.borrow) continue;
+    const dst = assets[c.id], src = assets[c.borrow];
+    for (const a of [src, dst]) if (!a.rest) a.rest = restPose(a.scene);
+    if (c.idleYaw != null) faceIdle(dst, c.idleYaw);
+    for (const n of new Set(Object.values(CLIPS))) {
+      if (n === CLIPS.idle || dst.raw[n]) continue;
+      const clip = retargetClip(src, dst, n); if (clip) { dst.raw[n] = clip; dst.clips[n] = prepClip(clip); }
+    }
+    dst.info.names = Object.keys(dst.clips);
+  }
 }
 
 /* ---------------------------------------------------------------------
@@ -512,6 +613,47 @@ const MOVES = {
   m.chase.to = t; m.dur = t + .02 + .15 + .6;
 })();
 
+/* GOKU's move set. Same data format as above, plus:
+     aim:  [[time, { RUA:[x,y,z], ... }], ...]  – limb direction keys (see "aim layer" in the Fighter)
+     shot / beam hit types: energy attacks that are spawned as projectiles instead of being resolved at once */
+const GOKU = {
+  light1: { ...MOVES.light1 },
+  light2: { ...MOVES.light2, next: 'light3' },
+  // SPIN KICK finisher: knee chamber -> extended roundhouse -> launch
+  light3: { clip: CLIPS.jab, hold: true, fade: .06, dur: .86, lunge: { v: 6.0, d: .24 }, swing: .16,
+    aim: [[0, {}], [.07, { RUL: [-.05, .55, .85], RLL: [0, -.95, -.3] }], [.19, { RUL: [-.1, .32, .94], RLL: [-.1, .36, .93] }], [.44, { RUL: [-.1, .3, .95], RLL: [-.1, .3, .95] }], [.62, { RUL: [0, -.6, .6], RLL: [0, -.95, -.1] }], [.86, {}]],
+    pose: [[0, { S1: [-.1, .3, 0] }], [.07, { S: [-.12, .35, .06], S1: [-.12, .5, 0], H: [-.06, .3, 0], Hd: [.1, -.2, 0] }], [.2, { S: [-.2, -.2, .1], S1: [-.2, -.45, 0], H: [-.1, -.25, 0], Hd: [.18, .2, 0] }], [.5, { S: [-.12, -.1, 0], S1: [-.12, -.2, 0] }], [.86, {}]],
+    hits: [{ t: .22, dmg: 74, reach: 2.2, launch: true, kb: 7.2, pow: 2, en: 6, cam: 'fin', nudge: .8 }] },
+
+  // KAMEHAMEHA: cinematic wind-up (slow-mo, close-up, super armor) -> beam that crosses the arena
+  heavy: { clip: CLIPS.jab, hold: true, fade: .16, dur: 2.0, cinematic: true, armor: .7, swing: -1, cam: true, ball: { from: .12, to: .62, until: .66 },
+    aim: [[0, {}], [.2, KAME_CHARGE()], [.62, KAME_CHARGE()], [.72, KAME_FIRE()], [1.6, KAME_FIRE()], [1.85, {}]],
+    pose: [[0, {}], [.2, { S: [.08, -.45, 0], S1: [.1, -.55, 0], S2: [0, -.25, 0], H: [.08, -.3, 0], Hd: [0, .45, 0] }], [.62, { S: [.1, -.5, 0], S1: [.12, -.6, 0], S2: [0, -.3, 0], H: [.1, -.35, 0], Hd: [0, .5, 0] }],
+      [.74, { S: [.12, .15, 0], S1: [.2, .2, 0], S2: [.04, .1, 0], H: [.06, .1, 0], Hd: [-.05, -.1, 0] }], [1.6, { S: [.12, .15, 0], S1: [.2, .2, 0], S2: [.04, .1, 0], H: [.06, .1, 0] }], [1.95, {}]],
+    ev: [{ t: 0, e: 'kameStart' }, { t: .62, e: 'kameFire' }, { t: 1.7, e: 'kameEnd' }],
+    hits: [{ t: .66, beam: true, dmg: 175, launch: true, kb: 13, pow: 3, en: 10, heavy: true, cin: 'spHit' }] },
+
+  // KI BLAST BARRAGE: alternating jabs that each throw a blast, finished with a two-handed power blast
+  special: { clip: CLIPS.jab, hold: true, fade: .08, dur: 2.0, swing: .1, barrage: true, hits: [], anims: [], ev: [] },
+};
+function KAME_CHARGE() { return { RUA: [-.38, -.72, -.55], RFA: [.1, -.15, .98], LUA: [-.62, -.7, -.35], LFA: [-.3, -.1, .95] }; }
+function KAME_FIRE() { return { RUA: [-.1, -.04, 1], RFA: [-.02, -.02, 1], LUA: [.1, -.04, 1], LFA: [.02, -.02, 1] }; }
+(() => {
+  const m = GOKU.special, seq = [CLIPS.jab, CLIPS.cross, CLIPS.jab, CLIPS.cross, CLIPS.jab, CLIPS.cross, CLIPS.jab, CLIPS.cross];
+  let t = .26;
+  seq.forEach((clip, i) => {
+    const side = i % 2 ? -1 : 1, sp = 3.2 + i * .12;
+    m.anims.push({ t, clip, speed: sp, time: clip === CLIPS.jab ? .06 : .1, fade: .025, o: { S: [.04, side * .16, 0], S1: [.08 + i * .015, side * .3, 0], S2: [0, side * .15, 0], H: [0, side * .12, 0], Hd: [.04, -side * .1, 0] } });
+    m.hits.push({ t: t + .06, shot: true, dmg: 21 + i, push: .5, stun: .3, pow: 1, en: 2, rapid: true, cam: i, nudge: .12 + i * .02 });
+    t += Math.max(.1, .15 - i * .005);
+  });
+  m.anims.push({ t: t + .02, clip: CLIPS.cross, speed: .01, time: .12, fade: .06, o: { S: [.1, .1, 0], S1: [.16, .2, 0], H: [.04, .1, 0], Hd: [-.04, -.1, 0] } });
+  m.hits.push({ t: t + .2, shot: true, big: true, dmg: 66, launch: true, kb: 11, pow: 2, en: 8, heavy: true, cam: 'fin', nudge: 1 });
+  m.dur = t + .2 + .55;
+  m.aim = [[0, {}], [t + .02, {}], [t + .08, KAME_FIRE()], [t + .5, KAME_FIRE()], [t + .75, {}]];
+})();
+const MOVESETS = { saitama: MOVES, goku: GOKU };
+
 /* ---------------------------------------------------------------------
    8. FIGHTER
    --------------------------------------------------------------------- */
@@ -530,10 +672,30 @@ function samplePose(keys, t) { // keys: [[time, { S1:[x,y,z], ... }], ...]
   }
   return keys[keys.length - 1][1];
 }
+// Aim layer: points a limb bone along a direction given in the fighter's own space (x = left, y = up, z = forward).
+// It works on any Mixamo rig no matter how the bones are oriented, so poses can be authored without clips.
+const AIM_CHAIN = {
+  RUA: ['mixamorigRightArm', 'mixamorigRightForeArm'], RFA: ['mixamorigRightForeArm', 'mixamorigRightHand'],
+  LUA: ['mixamorigLeftArm', 'mixamorigLeftForeArm'], LFA: ['mixamorigLeftForeArm', 'mixamorigLeftHand'],
+  RUL: ['mixamorigRightUpLeg', 'mixamorigRightLeg'], RLL: ['mixamorigRightLeg', 'mixamorigRightFoot'],
+  LUL: ['mixamorigLeftUpLeg', 'mixamorigLeftLeg'], LLL: ['mixamorigLeftLeg', 'mixamorigLeftFoot'],
+};
+const AIM_KEYS = Object.keys(AIM_CHAIN);
+function sampleAim(keys, t) { // same key format as samplePose; a limb that is absent from a key is released
+  if (t <= keys[0][0]) return keys[0][1];
+  for (let i = 1; i < keys.length; i++) {
+    if (t > keys[i][0]) continue;
+    const a = keys[i - 1], b = keys[i], k = ease(clamp((t - a[0]) / ((b[0] - a[0]) || 1), 0, 1)), o = {};
+    for (const n of AIM_KEYS) { const p = a[1][n], q = b[1][n]; if (p && q) o[n] = [lerp(p[0], q[0], k), lerp(p[1], q[1], k), lerp(p[2], q[2], k)]; else if (p || q) o[n] = p || q; }
+    return o;
+  }
+  return keys[keys.length - 1][1];
+}
+const _aq1 = new THREE.Quaternion(), _aq2 = new THREE.Quaternion(), _aq3 = new THREE.Quaternion(), _aqI = new THREE.Quaternion(), _av1 = new THREE.Vector3(), _av2 = new THREE.Vector3(), _av3 = new THREE.Vector3();
 const CONTROL_STATES = new Set(['idle', 'run', 'jump', 'block']);
 class Fighter {
   constructor(asset, side, isCPU) {
-    this.asset = asset; this.side = side; this.isCPU = isCPU; this.name = asset.def.name + (isCPU ? ' · CPU' : '');
+    this.asset = asset; this.def = asset.def; this.moves = MOVESETS[asset.def.moves] || MOVES; this.side = side; this.isCPU = isCPU; this.name = asset.def.name + (isCPU ? ' · CPU' : '');
     this.holder = new THREE.Group(); this.model = SkeletonUtils.clone(asset.scene); this.model.scale.setScalar(asset.scale);
     this.holder.add(this.model); scene.add(this.holder);
     this.bones = {}; this.model.traverse((o) => { if (o.isBone) this.bones[o.name] = o; });
@@ -545,13 +707,12 @@ class Fighter {
       const isOutline = (o.material.name || '').toLowerCase().includes('outline');
       o.castShadow = !isOutline; o.receiveShadow = !isOutline;
       if (o.material.map) o.material.map.anisotropy = 4;
-      if (isCPU && CPU_TINT && o.material.color && !isOutline) {
-        if (/trouser|pj|pant/i.test(o.material.name)) o.material.color.setRGB(1.0, .42, .38); else o.material.color.setRGB(1.0, .8, .78);
-      }
     });
     this.mixer = new THREE.AnimationMixer(this.model);
     this.actions = {}; this.cur = null; this.curName = '';
-    this.proc = []; // procedural bone offsets currently applied
+    this.ballK = 0; this.ballS = [glowSprite(this.def.fx.main, .9), glowSprite(0xffffff, 1)];
+    this.saved = new Map(); // bones the procedural layers touched this frame -> their clip rotation (restored before the mixer runs)
+    this.aimW = {}; this.aimD = {}; for (const k of AIM_KEYS) { this.aimW[k] = 0; this.aimD[k] = V3(0, -1, 0); } this.curA = null;
     this.po = {}; for (const n of POSE_KEYS) this.po[n] = V3(); this.curO = null; this.dbg = null; this.armorT = 0; this.evIdx = 0;
     this.buf = {}; this.intent = { move: 0, depth: 0, block: false };
     this.visAngle = side * (Math.PI / 2 - .2);
@@ -584,8 +745,8 @@ class Fighter {
   /* ----- state transitions ----- */
   setState(s) { this.state = s; this.stateT = 0; }
   startMove(name) {
-    const m = MOVES[name]; this.move = m; this.moveName = name; this.moveT = 0; this.hitIdx = 0; this.animIdx = 0; this.afterPlayed = false;
-    this.setState('attack'); this.evIdx = 0; this.curO = null; this.armorT = m.armor || 0;
+    const m = this.moves[name]; this.move = m; this.moveName = name; this.moveT = 0; this.hitIdx = 0; this.animIdx = 0; this.afterPlayed = false;
+    this.setState('attack'); this.evIdx = 0; this.curO = null; this.curA = null; this.armorT = m.armor || 0;
     if (m.hold) this.play(m.clip, { loop: false, speed: 0, time: 0, fade: m.fade });
     else this.play(m.clip, { loop: false, speed: m.speed, fade: m.fade, restart: true });
     if (m.cam) { fx.zoom = .5; }
@@ -593,7 +754,7 @@ class Fighter {
     if (name === 'special') { sfx.play('wave'); }
   }
   endMove() {
-    if (this.move && this.move.cinematic) game.cineReset(); this.charge = false; this.curO = null;
+    if (this.move && this.move.cinematic) game.cineReset(); this.charge = false; this.curO = null; this.curA = null; this.ballK = 0;
     this.move = null;
     if (this.grounded) { this.setState('idle'); this.play(CLIPS.idle, { fade: .15 }); } else { this.setState('jump'); this.play(CLIPS.jumpLoop, { fade: .1 }); }
   }
@@ -607,12 +768,12 @@ class Fighter {
     this.vy = 9.4; this.y = .02; this.setState('jump'); this.play(CLIPS.jumpStart, { loop: false, speed: 2.6, fade: .06 }); sfx.play('jump'); fx.dust(this.x, .1, this.z, 4, 1.4, .6, .6);
   }
   stun(t, push, dir) {
-    if (this.move && this.move.cinematic) game.cineReset(); this.charge = false; this.curO = null;
+    if (this.move && this.move.cinematic) game.cineReset(); this.charge = false; this.curO = null; this.curA = null;
     this.setState('hit'); this.hitT = t; this.vx = dir * push * 3.2; this.move = null; this.flinch = 1; this.hitFlip ^= 1;
     this.play(this.hitFlip ? CLIPS.hitA : CLIPS.hitB, { loop: false, speed: 1.4, fade: .03, restart: true });
   }
   launch(vx, lift = 0) {
-    if (this.move && this.move.cinematic) game.cineReset(); this.charge = false; this.curO = null;
+    if (this.move && this.move.cinematic) game.cineReset(); this.charge = false; this.curO = null; this.curA = null;
     this.setState('launched'); this.vx = vx; this.move = null; this.invuln = 0; if (lift > 0 || !this.grounded) this.vy = Math.max(this.vy, lift);
     this.play(CLIPS.knock, { loop: false, speed: .95, fade: .04, restart: true });
   }
@@ -708,6 +869,7 @@ class Fighter {
   updateAttack(dt) {
     const m = this.move, foe = this.foe; this.moveT += dt;
     if (this.charge) this.chargeFx();
+    if (m.ball) { const bl = m.ball; this.ballK = this.moveT < bl.until ? clamp((this.moveT - bl.from) / (bl.to - bl.from), 0, 1) : 0; }
     if (m.ev) while (this.evIdx < m.ev.length && this.moveT >= m.ev[this.evIdx].t) game.moveEvent(this, m.ev[this.evIdx++].e);
     // soft homing on depth so attacks connect in 2.5D
     if (Math.abs(foe.z - this.z) > .04) this.z = damp(this.z, foe.z, 7, dt);
@@ -740,8 +902,8 @@ class Fighter {
   }
   chargeFx() {
     const c = V3(this.x, 1.0, this.z + .2);
-    for (let i = 0; i < 3; i++) { const a = rnd(0, 6.28), r = rnd(1.1, 1.8); glowP.emit(c.x + Math.cos(a) * r, c.y + Math.sin(a) * r * .9, c.z + rnd(-.3, .3), -Math.cos(a) * r * 2.6, -Math.sin(a) * r * 2.3, 0, .55, .18, .03, 1, .88, .5, 0, 0); }
-    glowP.emit(this.x + rnd(-.4, .4), .05, this.z + rnd(-.3, .3), rnd(-.3, .3), rnd(3, 6), 0, .7, .22, .04, 1, .9, .6, 0, .5);
+    for (let i = 0; i < 3; i++) { const a = rnd(0, 6.28), r = rnd(1.1, 1.8); glowP.emit(c.x + Math.cos(a) * r, c.y + Math.sin(a) * r * .9, c.z + rnd(-.3, .3), -Math.cos(a) * r * 2.6, -Math.sin(a) * r * 2.3, 0, .55, .18, .03, ...this.def.fx.glow, 0, 0); }
+    glowP.emit(this.x + rnd(-.4, .4), .05, this.z + rnd(-.3, .3), rnd(-.3, .3), rnd(3, 6), 0, .7, .22, .04, ...this.def.fx.glow, 0, .5);
     fx.addShake(.045);
   }
   hitEffectsBones() { return this.bones['mixamorigRightHand'] || this.bones['mixamorigLeftHand'] || null; }
@@ -755,22 +917,61 @@ class Fighter {
     this.visAngle = snap ? target : this.visAngle + angDiff(this.visAngle, target) * Math.min(1, this.lastDt * 16 || .3);
     this.holder.rotation.y = this.visAngle;
   }
-  preAnim() { for (const p of this.proc) p.bone.quaternion.multiply(p.inv); this.proc.length = 0; }
+  preAnim() { for (const [b, v] of this.saved) { b.quaternion.copy(v.q); if (v.p) b.position.copy(v.p); } this.saved.clear(); }
+  touch(b) { if (!this.saved.has(b)) this.saved.set(b, { q: b.quaternion.clone() }); }
   postAnim() {
-    const add = (name, ax, ay, az) => { const b = this.bones[name]; if (!b) return; const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(ax, ay, az)); b.quaternion.multiply(q); this.proc.push({ bone: b, inv: q.clone().invert() }); };
+    const add = (name, ax, ay, az) => { const b = this.bones[name]; if (!b) return; this.touch(b); b.quaternion.multiply(_aq1.setFromEuler(new THREE.Euler(ax, ay, az))); };
     if (this.flinch > 0.01) { const f = this.flinch; add('mixamorigSpine1', -.45 * f, .15 * f * (this.hitFlip ? 1 : -1), 0); add('mixamorigHead', -.35 * f, 0, 0); }
     if (this.charge) { const s = Math.sin(clockT * 70) * .02; add('mixamorigSpine1', .05 + s, 0, s); add('mixamorigHead', -.08, 0, 0); }
     // move pose layer (smoothed so it never pops)
+    const scripted = (this.state === 'attack' && this.move) || this.state === 'ult';
     let tgt = this.dbg;
-    if (!tgt && ((this.state === 'attack' && this.move) || this.state === 'ult')) tgt = this.curO || (this.move && this.move.pose ? samplePose(this.move.pose, this.moveT) : null);
+    if (!tgt && scripted) tgt = this.curO || (this.move && this.move.pose ? samplePose(this.move.pose, this.moveT) : null);
     const k = Math.min(1, (this.lastDt || .016) * 22);
     for (const n of POSE_KEYS) {
       const c = this.po[n], t = tgt && tgt[n];
       if (t) { c.x += (t[0] - c.x) * k; c.y += (t[1] - c.y) * k; c.z += (t[2] - c.z) * k; } else c.multiplyScalar(1 - k);
       if (c.lengthSq() > 1e-6) add(PB[n], c.x, c.y, c.z);
     }
+    // aim layer: limb directions (arms / legs), blended in and out smoothly
+    let tA = this.dbgA || null;
+    if (!tA && scripted) tA = this.curA || (this.move && this.move.aim ? sampleAim(this.move.aim, this.moveT) : null);
+    let any = false;
+    for (const n of AIM_KEYS) {
+      const t = tA && tA[n], d = this.aimD[n];
+      if (t) { if (this.aimW[n] < .03) d.set(t[0], t[1], t[2]); else d.lerp(_av1.set(t[0], t[1], t[2]), k); this.aimW[n] += (1 - this.aimW[n]) * k; } else this.aimW[n] *= (1 - k);
+      if (this.aimW[n] > .02) any = true;
+    }
+    if (any) this.applyAim();
+    this.updateBall();
   }
-  dispose() { scene.remove(this.holder); this.mixer.stopAllAction(); this.materials.forEach((m) => m.dispose()); }
+  updateBall() {
+    const [o, i] = this.ballS, k = this.ballK;
+    if (k <= .01) { o.visible = i.visible = false; return; }
+    this.holder.updateMatrixWorld(true);
+    const hr = this.bones.mixamorigRightHand, hl = this.bones.mixamorigLeftHand; if (!hr || !hl) return;
+    _av1.setFromMatrixPosition(hr.matrixWorld); _av2.setFromMatrixPosition(hl.matrixWorld); _av1.add(_av2).multiplyScalar(.5);
+    const pulse = 1 + Math.sin(clockT * 40) * .06;
+    o.position.copy(_av1); i.position.copy(_av1); o.visible = i.visible = true;
+    o.scale.setScalar((.25 + 1.5 * k) * pulse); i.scale.setScalar((.12 + .8 * k) * pulse);
+    if (Math.random() < .6) glowP.emit(_av1.x + rnd(-.4, .4), _av1.y + rnd(-.4, .4), _av1.z + rnd(-.3, .3), rnd(-1, 1), rnd(-1, 1), 0, .3, .1, .02, ...this.def.fx.glow, 0, 0);
+  }
+  applyAim() {
+    this.holder.updateMatrixWorld(true);
+    const yaw = this.holder.quaternion;
+    for (const n of AIM_KEYS) {
+      const w = this.aimW[n]; if (w <= .02) continue;
+      const [bn, cn] = AIM_CHAIN[n], b = this.bones[bn], c = this.bones[cn]; if (!b || !c) continue;
+      _av1.setFromMatrixPosition(b.matrixWorld); _av2.setFromMatrixPosition(c.matrixWorld);
+      const cur = _av2.sub(_av1).normalize(), tgt = _av3.copy(this.aimD[n]).normalize().applyQuaternion(yaw);
+      _aq1.setFromUnitVectors(cur, tgt);                                    // world-space rotation that turns the limb onto the target
+      _aq2.copy(_aqI).slerp(_aq1, Math.min(1, w));
+      b.parent.getWorldQuaternion(_aq3);                                   // local = P^-1 * D * P * local
+      _aq1.copy(_aq3).invert().multiply(_aq2).multiply(_aq3);
+      this.touch(b); b.quaternion.premultiply(_aq1); b.updateMatrixWorld(true);
+    }
+  }
+  dispose() { for (const sp of this.ballS) { scene.remove(sp); sp.material.dispose(); } scene.remove(this.holder); this.mixer.stopAllAction(); this.materials.forEach((m) => m.dispose()); }
 }
 
 /* ---------------------------------------------------------------------
@@ -904,6 +1105,8 @@ const ui = {
 /* ---------------------------------------------------------------------
    11. GAME DIRECTOR  (rounds, combat resolution, ultimate sequence, camera)
    --------------------------------------------------------------------- */
+// the CPU always fights as a different character than the player
+const cpuIndex = () => (game.charIdx + 1) % CHARACTERS.length;
 const camState = { cine: null, lookAt: V3(0, 1, 0), pos: V3(0, 1.8, 9), fov: 32, orbit: 0 };
 const game = {
   state: 'loading', timeScale: 1, hitStop: 0, timer: ROUND_TIME, round: 1, wins: [0, 0], difficulty: 'normal',
@@ -916,20 +1119,30 @@ const game = {
     if (e === 'spStart') {
       this.timeScale = .5; this.slowT = 0; f.charge = true; cssFx.bars(true); cssFx.vignette(true); sfx.charge();
       camState.cine = { kind: 'spWind', att: f, vic: foe, age: 0 };
-      ui.banner(CHARACTERS[this.charIdx].kit.heavy, 'ult', '', false);
-      fx.crack(f.x, f.z, 2.8); rings.spawn(V3(f.x, .05, f.z), true, .3, 2.6, .55, 0xfff0b0, .7); fx.addShake(.12);
+      ui.banner(f.def.kit.heavy, 'ult', '', false);
+      fx.crack(f.x, f.z, 2.8); rings.spawn(V3(f.x, .05, f.z), true, .3, 2.6, .55, f.def.fx.main, .7); fx.addShake(.12);
     } else if (e === 'spRelease') {
       this.timeScale = 1; this.slowT = 0; f.charge = false; cssFx.speed(true); cssFx.flash(.35, 140); sfx.play('wave');
       camState.cine = { kind: 'spSwing', att: f, vic: foe, age: 0 }; fx.dust(f.x, .1, f.z, 8, 3, .8, 1); fx.addShake(.25); fx.fovKick = 4;
     } else if (e === 'spEnd') { this.cineReset(); }
+    // ---- Goku: Kamehameha ----
+    else if (e === 'kameStart') {
+      this.timeScale = .5; this.slowT = 0; f.charge = true; cssFx.bars(true); cssFx.vignette(true); sfx.charge();
+      camState.cine = { kind: 'spWind', att: f, vic: foe, age: 0 };
+      ui.banner(f.def.kit.heavy, 'ult', f.def.kit.heavyJp, false);
+      fx.crack(f.x, f.z, 3); rings.spawn(V3(f.x, .05, f.z), true, .3, 2.8, .6, f.def.fx.ring, .7); fx.addShake(.12);
+    } else if (e === 'kameFire') {
+      this.timeScale = 1; this.slowT = 0; f.charge = false; f.ballK = 0; cssFx.speed(true); cssFx.flash(.4, 160); sfx.play('wave'); sfx.play('hitH');
+      camState.cine = { kind: 'spSwing', att: f, vic: foe, age: 0 }; fx.dust(f.x, .1, f.z, 8, 3, .8, 1); fx.addShake(.3); fx.fovKick = 4;
+    } else if (e === 'kameEnd') { this.cineReset(); }
   },
   spImpact(att, vic, p, dir) {
     fx.hitStop(.24); this.timeScale = .22; this.slowT = .55; cssFx.speed(false); cssFx.invert(110); cssFx.flash(1, 480);
     camState.cine = { kind: 'spImpact', att, vic, ttl: 1.05, age: 0 };
-    rings.spawn(p, false, .5, 9, .6, 0xfff2c0, 1); rings.spawn(p, false, .3, 5, .45, 0xffffff, 1);
-    rings.spawn(V3(vic.x, .05, vic.z), true, .5, 10, .8, 0xffe9a0, .9);
+    rings.spawn(p, false, .5, 9, .6, att.def.fx.hit, 1); rings.spawn(p, false, .3, 5, .45, 0xffffff, 1);
+    rings.spawn(V3(vic.x, .05, vic.z), true, .5, 10, .8, att.def.fx.ring, .9);
     fx.crack(vic.x, vic.z, 6.5); fx.debrisBurst(vic.x, vic.z, 46, 9); fx.dust(vic.x, .2, vic.z, 24, 6, 2.4, 1.5);
-    for (let i = 0; i < 40; i++) { const an = rnd(0, 6.28), sp = rnd(5, 14); glowP.emit(p.x, p.y, p.z, Math.cos(an) * sp, Math.sin(an) * sp, rnd(-3, 3), rnd(.3, .7), .22, .02, 1, .95, .7, 5, 1.5); }
+    for (let i = 0; i < 40; i++) { const an = rnd(0, 6.28), sp = rnd(5, 14); glowP.emit(p.x, p.y, p.z, Math.cos(an) * sp, Math.sin(an) * sp, rnd(-3, 3), rnd(.3, .7), .22, .02, ...att.def.fx.glow, 5, 1.5); }
     sfx.play('boom'); sfx.play('flash'); fx.addShake(1.1); fx.fovKick = 7; fx.zoom = 1.3; skyMat.uniforms.flash.value = .8;
   },
   cineReset() {
@@ -939,6 +1152,8 @@ const game = {
 
   /* ---- hit resolution ---- */
   tryHit(att, vic, h, move) {
+    if (h.shot) { this.fireShot(att, h); return false; }
+    if (h.beam) { this.fireBeam(att, h); return false; }
     const dx = (vic.x - att.x) * att.facing, dz = Math.abs(vic.z - att.z), dy = Math.abs(vic.y - att.y);
     const inRange = dx > -.4 && dx < h.reach && dz < .85 && dy < 1.7;
     if (h.wave) this.spawnWave(att, inRange && vic.invuln <= 0 && !['launched', 'down', 'getup', 'dead'].includes(vic.state) ? vic : null);
@@ -1013,6 +1228,77 @@ const game = {
     }
   },
 
+  /* ---- ki projectiles ---- */
+  handOrigin(att) { // the hand that is furthest forward = where a blast leaves from
+    att.holder.updateMatrixWorld(true); let best = null, bf = -1e9;
+    for (const n of ['mixamorigRightHand', 'mixamorigLeftHand']) { const b = att.bones[n]; if (!b) continue; const p = V3().setFromMatrixPosition(b.matrixWorld), f = (p.x - att.x) * att.facing; if (f > bf) { bf = f; best = p; } }
+    return best || V3(att.x + att.facing * .8, 1.3, att.z);
+  },
+  fireShot(att, h) {
+    const dir = att.facing, o = this.handOrigin(att), it = kiShots.items[kiShots.k]; kiShots.k = (kiShots.k + 1) % kiShots.items.length;
+    const big = !!h.big, col = att.def.fx;
+    it.o.material.color.set(col.main); it.i.material.color.set(0xffffff); it.on = true; it.o.visible = it.i.visible = true;
+    this.shots = this.shots || []; this.shots = this.shots.filter((s) => s.it !== it);
+    this.shots.push({ it, x: o.x + dir * .25, y: clamp(o.y, .9, 1.75), z: att.z, dir, v: big ? 21 : 27, life: 1.3, att, h, big, hit: false, skip: null });
+    flashes.spawn(V3(o.x + dir * .2, o.y, o.z + .1), big ? 1 : .4, big ? 3.4 : 1.5, big ? .22 : .12, col.main, .95); sfx.play(big ? 'wave' : 'swing');
+    if (big) { fx.addShake(.25); cssFx.flash(.25, 140); fx.dust(att.x, .1, att.z, 6, 2.5, .8, .9); }
+  },
+  updateShots(dt) {
+    if (!this.shots || !this.shots.length) return;
+    for (let i = this.shots.length - 1; i >= 0; i--) {
+      const s = this.shots[i], it = s.it, col = s.att.def.fx; s.life -= dt; s.x += s.dir * s.v * dt;
+      const sz = s.big ? 2.0 : .75, pulse = 1 + Math.sin(clockT * 50 + i) * .1;
+      it.o.position.set(s.x, s.y, s.z + .15); it.i.position.copy(it.o.position); it.o.scale.setScalar(sz * pulse); it.i.scale.setScalar(sz * .5);
+      for (let k = 0; k < (s.big ? 3 : 1); k++) glowP.emit(s.x - s.dir * rnd(0, .8), s.y + rnd(-.15, .15) * (s.big ? 3 : 1), s.z + rnd(-.1, .2), -s.dir * rnd(1, 3), rnd(-.4, .4), 0, rnd(.15, .3), s.big ? .5 : .25, .02, ...col.glow, 0, 1);
+      let done = s.life <= 0 || Math.abs(s.x) > ARENA_X + 5;
+      const foe = s.att.foe;
+      if (!done && !s.hit && this.state === 'fight' && Math.abs(foe.x - s.x) < (s.big ? 1.0 : .7) && Math.abs(foe.z - s.z) < .85 && foe.y < 2.1 && ((foe.x - s.x) * s.dir > -.8)) {
+        if (foe.state === 'dodge') { if (clockT - foe.lastDodgeFx > .5) { foe.lastDodgeFx = clockT; ui.floater('DODGE!', V3(foe.x, 2.2, foe.z), 'blk'); foe.energy = Math.min(100, foe.energy + 8); } }
+        else if (!['launched', 'down', 'getup', 'dead', 'ult', 'ultVictim'].includes(foe.state) && foe.invuln <= 0.001) {
+          s.hit = true; done = true; s.att.facing = s.dir; this.applyHit(s.att, foe, s.h);
+          const p = V3(s.x, s.y, s.z + .3); rings.spawn(p, false, .2, s.big ? 3.4 : 1.4, .3, col.ring, .9); flashes.spawn(p, .6, s.big ? 4 : 2, .18, 0xffffff, .9);
+        }
+      }
+      if (done) { it.on = false; it.o.visible = it.i.visible = false; this.shots.splice(i, 1); }
+    }
+  },
+  /* ---- Kamehameha beam: a column of energy that grows out of the hands and stops at its target ---- */
+  fireBeam(att, h) {
+    const bm = kiBeams.find((b) => !b.on) || kiBeams[0], dir = att.facing, col = att.def.fx;
+    att.charge = false; att.ballK = 0;
+    const B = { bm, att, h, dir, x0: att.x + dir * .75, head: att.x + dir * .75, y: 1.3, z: att.z, v: 34, t: 0, hold: .45, stopped: false, hit: false, life: 1.4 };
+    bm.on = true; bm.o.material.color.set(col.beam || col.main); bm.i.material.color.set(0xdff6ff); bm.head.material.color.set(col.main); bm.tail.material.color.set(col.main);
+    this.beams = (this.beams || []).filter((b) => b.bm !== bm); this.beams.push(B);
+    rings.spawn(V3(B.x0, B.y, B.z + .3), false, .3, 3.2, .35, col.hit, .9); fx.addShake(.35); fx.fovKick = 5; fx.dust(att.x, .1, att.z, 10, 3.5, .8, 1.1);
+  },
+  updateBeams(dt) {
+    if (!this.beams || !this.beams.length) return;
+    for (let i = this.beams.length - 1; i >= 0; i--) {
+      const B = this.beams[i], bm = B.bm, att = B.att, foe = att.foe, col = att.def.fx; B.t += dt; B.life -= dt;
+      B.x0 = att.x + B.dir * .75;
+      if (!B.stopped) {
+        B.head += B.dir * B.v * dt;
+        const vuln = this.state === 'fight' || this.state === 'roundEnd';
+        if (!B.hit && vuln && Math.abs(foe.z - B.z) < .9 && foe.y < 2.1 && (foe.x - B.head) * B.dir < .45 && (foe.x - B.x0) * B.dir > 0) {
+          if (foe.state === 'dodge') { if (clockT - foe.lastDodgeFx > .5) { foe.lastDodgeFx = clockT; ui.floater('DODGE!', V3(foe.x, 2.2, foe.z), 'blk'); foe.energy = Math.min(100, foe.energy + 8); } }
+          else if (!['launched', 'down', 'getup', 'dead', 'ult', 'ultVictim'].includes(foe.state) && foe.invuln <= 0.001) { B.hit = true; B.stopped = true; B.head = foe.x - B.dir * .2; att.facing = B.dir; this.applyHit(att, foe, B.h); }
+        }
+        if (Math.abs(B.head) > ARENA_X + 6) B.stopped = true;
+      } else B.hold -= dt;
+      const fade = B.stopped ? clamp(B.hold / .35, 0, 1) : 1;
+      if (B.life <= 0 || (B.stopped && B.hold <= 0)) { bm.on = false; for (const m of [bm.o, bm.i, bm.head, bm.tail]) m.visible = false; this.beams.splice(i, 1); continue; }
+      const len = Math.max(.8, Math.abs(B.head - B.x0)), cx = (B.head + B.x0) / 2, pulse = 1 + Math.sin(B.t * 55) * .07, grow = Math.min(1, B.t / .12);
+      bm.o.visible = bm.i.visible = bm.head.visible = bm.tail.visible = true;
+      bm.o.position.set(cx, B.y, B.z + .2); bm.o.scale.set(len * B.dir, 2.6 * pulse * grow * (.6 + .4 * fade), 1); bm.o.material.opacity = fade;
+      bm.i.position.set(cx, B.y, B.z + .22); bm.i.scale.set(len * B.dir, .75 * pulse * grow * (.6 + .4 * fade), 1); bm.i.material.opacity = .85 * fade;
+      bm.head.position.set(B.head, B.y, B.z + .3); bm.head.scale.setScalar(3.4 * pulse * fade); bm.head.material.opacity = fade;
+      bm.tail.position.set(B.x0, B.y, B.z + .3); bm.tail.scale.setScalar(2.2 * pulse * fade); bm.tail.material.opacity = .9 * fade;
+      for (let k = 0; k < 3; k++) glowP.emit(lerp(B.x0, B.head, Math.random()), B.y + rnd(-.7, .7), B.z + rnd(-.2, .3), rnd(-1, 1), rnd(-.5, .5), 0, rnd(.2, .4), .3, .02, ...col.glow, 0, 1);
+      if (!B.stopped || B.hit) { fx.addShake(.05); if (Math.random() < .5) fx.dust(B.head, .1, B.z, 1, 2, .6, .7); }
+      if (B.hit && Math.random() < .7) glowP.emit(B.head + rnd(-.3, .3), B.y + rnd(-1, 1), B.z + rnd(-.3, .4), rnd(-2, 2) + B.dir * 2, rnd(-1, 3), 0, rnd(.2, .4), .4, .03, 1, 1, 1, 4, 1);
+    }
+  },
+
   /* ---- rounds ---- */
   onKO(winner, loser) {
     if (this.state !== 'fight') return;
@@ -1045,20 +1331,21 @@ const game = {
   showResult(win) {
     this.state = 'result'; ui.el.hud.classList.remove('show'); ui.el.touch.classList.remove('on');
     $('#res-title').textContent = win ? 'VICTORY' : 'DEFEAT'; $('#res-title').classList.toggle('lose', !win);
-    $('#res-sub').textContent = win ? 'ONE PUNCH WAS ENOUGH… ALMOST' : 'EVEN HEROES NEED TRAINING';
+    $('#res-sub').textContent = win ? CHARACTERS[this.charIdx].lines.win : CHARACTERS[this.charIdx].lines.lose;
     $('#res-stats').innerHTML = `<div>MAX COMBO<b>${this.stats.maxCombo}</b></div><div>DAMAGE<b>${this.stats.dmg}</b></div><div>ROUNDS<b>${this.wins[0]}–${this.wins[1]}</b></div>`;
     ui.screen('result', true);
   },
   newMatch() {
     this.wins = [0, 0]; this.round = 1; this.stats = { maxCombo: 0, dmg: 0, time: 0 };
     if (this.P2) this.P2.dispose(); if (this.P1) this.P1.dispose();
-    const asset = loadedAssets[CHARACTERS[this.charIdx].id];
-    this.P1 = new Fighter(asset, 1, false); this.P2 = new Fighter(asset, -1, true); this.P1.foe = this.P2; this.P2.foe = this.P1;
+    this.cpuIdx = cpuIndex();
+    this.P1 = new Fighter(loadedAssets[CHARACTERS[this.charIdx].id], 1, false); this.P2 = new Fighter(loadedAssets[CHARACTERS[this.cpuIdx].id], -1, true); this.P1.foe = this.P2; this.P2.foe = this.P1;
     this.brain = new Brain(this.P2, this.difficulty);
   },
 
   /* ---- ultimate: "Serious Series" ---- */
-  startUltimate(a, v) {
+  startUltimate(a, v) { return a.def.moves === 'goku' ? this.startSpiritBomb(a, v) : this.startUltimateSaitama(a, v); },
+  startUltimateSaitama(a, v) {
     a.energy = 0; a.setState('ult'); v.setState('ultVictim'); a.vx = v.vx = 0; a.move = null; v.move = null;
     a.facing = sgn(v.x - a.x) || 1; v.facing = -a.facing; v.z = a.z; v.y = 0; v.floatTarget = 0; a.invuln = 99;
     const f = a.facing;
@@ -1067,7 +1354,7 @@ const game = {
     const cx = () => (a.x + v.x) / 2;
     ev(0, () => {
       a.play(CLIPS.overhand, { loop: false, speed: 0, time: .22, fade: .25 }); v.play(CLIPS.idle, { speed: .15, fade: .2 });
-      ui.banner(CHARACTERS[this.charIdx].kit.ult, 'ult', 'マジシリーズ', true); cssFx.vignette(true); cssFx.bars(true); a.charge = true; sfx.charge(); this.timeScale = 1;
+      ui.banner(a.def.kit.ult, 'ult', a.def.kit.ultJp, true); cssFx.vignette(true); cssFx.bars(true); a.charge = true; sfx.charge(); this.timeScale = 1;
       a.curO = { S: [.2, -.25, 0], S1: [.26, -.45, 0], H: [.12, -.2, 0], Hd: [.14, .1, 0] };
       camState.cine = { kind: 'charge' }; fx.crack(a.x, a.z, 3.2);
     });
@@ -1106,7 +1393,7 @@ const game = {
       // THE PUNCH
       this.timeScale = .2; this.hitStop = .14; const px = v.x, pz = v.z;
       a.curO = { S: [.05, .45, 0], S1: [.12, .9, 0], S2: [0, .3, 0], H: [.04, .4, 0], Hd: [-.06, -.2, 0] };
-      ui.banner(CHARACTERS[this.charIdx].kit.heavy, 'ult', 'マジパンチ', true);
+      ui.banner(a.def.kit.heavy, 'ult', a.def.kit.heavyJp, true);
       const dmg = 300; v.hp = Math.max(0, v.hp - dmg); this.stats.dmg += a === this.P1 ? dmg : 0;
       v.floatTarget = 0; v.setState('launched'); v.vx = f * 30; v.y = Math.max(v.y, .4); v.vy = 3; v.invuln = 0;
       v.play(CLIPS.knock, { loop: false, speed: .9, fade: .03, restart: true });
@@ -1129,7 +1416,69 @@ const game = {
     });
     this.ult = U;
   },
+  /* ---- Goku's ultimate: "Spirit Bomb" – raise both arms, gather a giant sphere of energy, hurl it ---- */
+  startSpiritBomb(a, v) {
+    a.energy = 0; a.setState('ult'); v.setState('ultVictim'); a.vx = v.vx = 0; a.move = null; v.move = null;
+    a.facing = sgn(v.x - a.x) || 1; v.facing = -a.facing; v.z = a.z; v.y = 0; v.floatTarget = 0; a.invuln = 99;
+    const f = a.facing, col = a.def.fx, U = { a, v, t: 0, ev: [], f };
+    const ev = (t, fn) => U.ev.push({ t, fn, done: false });
+    const B = this.bomb = { x: a.x, y: 3.2, z: a.z, r: 0, state: 'gather', t: 0, from: V3(), to: V3(), T: 1.0 };
+    const UP = { RUA: [-.1, 1, .02], RFA: [-.04, 1, 0], LUA: [.1, 1, .02], LFA: [.04, 1, 0] };
+    const THROW = { RUA: [.12, -.35, .93], RFA: [.1, -.3, .95], LUA: [-.12, -.35, .93], LFA: [-.1, -.3, .95] };
+    ev(0, () => {
+      a.play(CLIPS.jab, { loop: false, speed: 0, time: 0, fade: .25 }); v.play(CLIPS.idle, { speed: .15, fade: .2 });
+      ui.banner(a.def.kit.ult, 'ult', a.def.kit.ultJp, true); cssFx.vignette(true); cssFx.bars(true); a.charge = true; sfx.charge(); this.timeScale = 1;
+      a.curA = UP; a.curO = { S: [-.1, 0, 0], S1: [-.14, 0, 0], S2: [-.08, 0, 0], H: [0, 0, 0], Hd: [-.32, 0, 0] };
+      camState.cine = { kind: 'bomb', att: a, vic: v, age: 0 }; fx.crack(a.x, a.z, 3.4);
+    });
+    for (const [t, r] of [[.75, 4.2], [1.5, 5.2], [2.25, 6.2]]) ev(t, () => { sfx.charge(); fx.crack(a.x + rnd(-.8, .8), a.z, r); fx.debrisBurst(a.x, a.z, 10, 4); rings.spawn(V3(a.x, .05, a.z), true, .4, r, .7, col.ring, .7); fx.addShake(.2); cssFx.flash(.18, 160); skyMat.uniforms.flash.value = .35; });
+    ev(2.95, () => { // THROW
+      a.charge = false; a.curA = THROW; a.curO = { S: [.14, .25, 0], S1: [.26, .5, 0], S2: [.05, .2, 0], H: [.06, .3, 0], Hd: [.1, -.1, 0] };
+      a.play(CLIPS.overhand, { loop: false, speed: 1.4, time: .12, fade: .05, restart: true }); sfx.play('wave'); sfx.play('hitH'); cssFx.flash(.6, 220); cssFx.speed(true);
+      B.state = 'fly'; B.t = 0; B.from.set(B.x, B.y, B.z); B.to.set(v.x - f * .2, 1.25, v.z); this.timeScale = .6; camState.cine = { kind: 'bombFly', att: a, vic: v, age: 0 };
+    });
+    ev(3.95, () => { // IMPACT
+      B.state = 'gone'; this.timeScale = .2; this.hitStop = .16; const px = v.x, pz = v.z; a.curA = null; a.curO = null;
+      const dmg = 320; v.hp = Math.max(0, v.hp - dmg); this.stats.dmg += a === this.P1 ? dmg : 0;
+      v.floatTarget = 0; v.setState('launched'); v.vx = f * 26; v.y = Math.max(v.y, .4); v.vy = 6; v.invuln = 0; v.play(CLIPS.knock, { loop: false, speed: .8, fade: .03, restart: true });
+      const p = V3(px - f * .1, 1.25, pz + .5);
+      fx.impact(p, 3, f, col.hit); flashes.spawn(p, 4, 24, .7, 0xffffff, 1); flashes.spawn(p, 2.5, 14, .9, col.main, .9);
+      for (const [r0, r1, l, c] of [[.5, 11, .7, col.hit], [.3, 6, .5, 0xffffff], [.6, 15, 1.0, col.ring]]) { rings.spawn(p, false, r0, r1, l, c, 1); rings.spawn(V3(px, .05, pz), true, r0, r1 * 1.1, l, c, .9); }
+      fx.crack(px, pz, 9); fx.crack(px - f * 1.8, pz, 7); fx.crack(px + f * 1.8, pz, 7); fx.debrisBurst(px, pz, 90, 12); fx.dust(px, .2, pz, 44, 8, 3.4, 1.8);
+      for (let i = 0; i < 80; i++) { const an = rnd(0, 6.28), sp = rnd(5, 18); glowP.emit(p.x, p.y, p.z, Math.cos(an) * sp, Math.sin(an) * sp, rnd(-3, 3), rnd(.3, .9), .28, .02, ...col.glow, 5, 1.5); }
+      const wv = fx.wave(px + f * 5, 1.4, pz + .3, f, 15, 5.5, .55, col.main); this.ultWave = { vis: wv, dir: f };
+      sfx.play('boom'); sfx.play('flash'); cssFx.invert(110); cssFx.flash(1, 700); fx.addShake(1.5); fx.fovKick = 9; fx.zoom = 1.6; skyMat.uniforms.flash.value = 1; cssFx.speed(false);
+      ui.floater(dmg, V3(px, 2.6, pz), 'crit'); a.combo = 7; ui.showCombo(a, 7, dmg + 120);
+      camState.cine = { kind: 'impact' };
+    });
+    ev(4.55, () => { this.timeScale = 1; });
+    ev(5.0, () => { camState.cine = { kind: 'crane', att: a, vic: v, age: 0 }; a.play(CLIPS.idle, { fade: .3 }); });
+    ev(6.1, () => {
+      a.invuln = 0; a.combo = 0; this.ult = null; this.bomb = null; a.curO = null; a.curA = null; if (a.state === 'ult') { a.setState('idle'); a.play(CLIPS.idle, { fade: .2 }); }
+      cssFx.vignette(false); cssFx.speed(false); cssFx.bars(false); camState.cine = null; ui.endCombo();
+      if (v.hp <= 0) this.onKO(a, v);
+    });
+    this.ult = U;
+  },
+  updateBomb(dt) {
+    const B = this.bomb, vis = bombVis; if (!B || !this.ult) { for (const m of [vis.o, vis.i, vis.halo]) m.visible = false; return; }
+    const a = this.ult.a, col = a.def.fx; B.t += dt;
+    if (B.state === 'gather') {
+      const k = clamp(this.ult.t / 2.9, 0, 1), e = 1 - Math.pow(1 - k, 2); B.r = .15 + 3.1 * e; B.x = a.x; B.y = 2.55 + B.r * .55; B.z = a.z;
+      for (let i = 0; i < 6; i++) { const an = rnd(0, 6.28), d = rnd(5, 11), y = B.y + rnd(-4, 5); glowP.emit(B.x + Math.cos(an) * d, Math.max(.2, y), B.z + rnd(-1.5, 1.5), 0, 0, 0, .55, .22, .05, ...col.glow, 0, 0); const q = glowP; const k3 = (q.i - 1 + q.max) % q.max * 3; const dx = B.x - q.pos[k3], dy = B.y - q.pos[k3 + 1], dz = B.z - q.pos[k3 + 2]; q.vel[k3] = dx / .55; q.vel[k3 + 1] = dy / .55; q.vel[k3 + 2] = dz / .55; }
+      if (Math.random() < .5) fx.addShake(.03 + k * .05);
+    } else if (B.state === 'fly') {
+      const k = clamp(B.t / B.T, 0, 1), e = Math.pow(k, 1.5); B.x = lerp(B.from.x, B.to.x, e); B.y = lerp(B.from.y, B.to.y, e); B.z = lerp(B.from.z, B.to.z, e);
+      for (let i = 0; i < 6; i++) glowP.emit(B.x - a.facing * rnd(0, 3), B.y + rnd(-1.5, 1.5), B.z + rnd(-.6, .6), -a.facing * rnd(2, 7), rnd(-1, 1), 0, rnd(.2, .45), .6, .05, ...col.glow, 0, 1);
+      fx.addShake(.08);
+    }
+    const on = B.state !== 'gone', pulse = 1 + Math.sin(clockT * 18) * .05;
+    for (const m of [vis.o, vis.i, vis.halo]) { m.visible = on; m.position.set(B.x, B.y, B.z + .3); }
+    vis.o.material.color.set(col.main); vis.halo.material.color.set(col.ring);
+    vis.o.scale.setScalar(B.r * 2.3 * pulse); vis.i.scale.setScalar(B.r * 1.25 * pulse); vis.halo.scale.setScalar(B.r * 4.6 * pulse);
+  },
   updateUlt(dt) {
+    this.updateBomb(dt);
     const U = this.ult; if (!U) return; U.t += dt;
     for (const e of U.ev) if (!e.done && U.t >= e.t) { e.done = true; e.fn(); if (!this.ult) break; }
     if (skyMat.uniforms.flash.value > 0) skyMat.uniforms.flash.value = Math.max(0, skyMat.uniforms.flash.value - dt * 1.5);
@@ -1173,13 +1522,15 @@ const game = {
           case 'barrage': { const j = cine.j; tp = V3(V.x - f * (1.2 + (j % 3) * .4), 1.0 + (j % 2) * .45, V.z + 3.8 - (j % 2) * .6); tl = V3(V.x, 1.2 + V.y * .5, V.z); tf = 26 + (j % 3) * 3; break; }
           case 'windup': tp = V3((A.x + V.x) / 2 - f * .8, 1.1, A.z + 5.6); tl = V3((A.x + V.x) / 2 + f * .2, 1.2, A.z); tf = 30; break;
           case 'impact': tp = V3(V.x - f * 3.2, 1.4, V.z + 4.2); tl = V3(V.x + f * 3, 1.2, V.z); tf = 28; break;
+          case 'bomb': tp = V3(A.x - f * 3.0, .55, A.z + 6.6); tl = V3(A.x + f * .2, 2.5 + Math.min(age, 2.5) * .2, A.z); tf = 40 - Math.min(age, 3) * 2; break;
+          case 'bombFly': { const B = this.bomb, bx = B ? B.x : V.x; tp = V3(bx - f * 5.0, 1.9, V.z + 7.4); tl = V3(bx + f * 2.2, 1.4, V.z); tf = 30; break; }
           case 'ko': { const t = cine.target; tp = V3(t.x, 1.2, t.z + 4.6); tl = V3(t.x, .9, t.z); tf = 26; break; }
         }
       }
     }
     tf += fx.fovKick * -1;
     if (camState.snap) { camState.pos.copy(tp); camState.lookAt.copy(tl); camState.fov = tf; camState.snap = false; }
-    const FAST = { barrage: 1, dash: 1, fin: 1, bar: 1, spImpact: 1, spSwing: 1, face: 1 };
+    const FAST = { barrage: 1, dash: 1, fin: 1, bar: 1, spImpact: 1, spSwing: 1, face: 1, bombFly: 1 };
     const rate = cine ? (FAST[cine.kind] ? 15 : cine.kind === 'spWind' ? 3.2 : 6) : 5.5;
     camState.roll = damp(camState.roll || 0, roll, 9, real);
     camState.pos.x = damp(camState.pos.x, tp.x, rate, real); camState.pos.y = damp(camState.pos.y, tp.y, rate, real); camState.pos.z = damp(camState.pos.z, tp.z, rate, real);
@@ -1227,7 +1578,7 @@ const game = {
     if (this.state === 'roundEnd') { for (const f of [a, b]) { f.intent.move = 0; f.intent.depth = 0; f.intent.block = false; } }
 
     this.updateUlt(dt);
-    a.update(dt); b.update(dt); this.updateWaves(dt);
+    a.update(dt); b.update(dt); this.updateWaves(dt); this.updateShots(dt); this.updateBeams(dt);
     if (this.ultWave && this.ultWave.vis.life > 0) { this.ultWave.vis.m.position.x += this.ultWave.dir * 40 * dt; }
     // combo reset when the victim recovers
     for (const [att, vic] of [[a, b], [b, a]]) if (att.combo > 0 && clockT - att.lastHit > 1.0 && (vic.canAct() || vic.state === 'dead') && this.state === 'fight') { att.combo = 0; att.comboDmg = 0; if (ui.comboOwner === att) ui.endCombo(); }
@@ -1249,7 +1600,9 @@ const game = {
 };
 ui.init();
 const held = { left: false, right: false, up: false, down: false, block: false };
-window.__game = { game, held, CHARACTERS, THREE, scene, camera, renderer, fx, ui, MOVES, camState, cssFx, Fighter };
+window.__game = { game, held, CHARACTERS, THREE, scene, camera, renderer, fx, ui, MOVES, GOKU, MOVESETS, camState, cssFx, Fighter, loadedAssets, kiBeams, kiShots };
+// test hook: window.__manual = true stops the real-time loop so a script can advance the game with __game.step(dt)
+window.__game.step = (dt = 1 / 60, render = true) => { clockT += dt; game.update(dt); ui.update(dt); if (!render) return; if (window.__camOverride) window.__camOverride(camera); renderer.render(scene, camera); };
 
 /* ---------------------------------------------------------------------
    12. INPUT  (keyboard + multi-touch buttons)
@@ -1302,6 +1655,7 @@ function buildCards() {
 }
 function showCharInfo(c) {
   $('#ci-name').textContent = c.name; $('#ci-sub').textContent = c.title;
+  $('#cpu-tag').textContent = 'CPU · ' + CHARACTERS[cpuIndex()].name;
   $('#st-p').style.setProperty('--v', c.stats.power + '%'); $('#st-s').style.setProperty('--v', c.stats.speed + '%'); $('#st-g').style.setProperty('--v', c.stats.guard + '%');
   $('#ci-moves').innerHTML = ['light', 'heavy', 'special', 'ult'].map((k) => `<div class="mv ${k}"><span class="ic">${ICONS[ICK[k]]}</span><div><em>${LBL[k]}</em><b>${c.kit[k]}</b><small>${c.desc[k]}</small></div></div>`).join('');
 }
@@ -1317,7 +1671,7 @@ function makePortrait(f, def) {
     const head = f.bones['mixamorigHead']; if (!head) return;
     const hp = head.getWorldPosition(V3()), r = f.holder.rotation.y, fov = camera.fov;
     f.holder.rotation.y = .3; f.holder.updateMatrixWorld(true);
-    camera.fov = 18; camera.updateProjectionMatrix(); camera.position.set(hp.x + .18, hp.y + .04, hp.z + 1.6); camera.lookAt(hp.x, hp.y - .01, hp.z);
+    camera.fov = 18; camera.updateProjectionMatrix(); const pd = def.portraitDist || 1.6, py = def.portraitDy || 0; camera.position.set(hp.x + .18, hp.y + .04 + py, hp.z + pd); camera.lookAt(hp.x, hp.y - .01 + py, hp.z);
     renderer.render(scene, camera);
     const W = renderer.domElement.width, H = renderer.domElement.height, c2 = document.createElement('canvas'); c2.width = c2.height = 192;
     c2.getContext('2d').drawImage(renderer.domElement, (W - H) / 2, 0, H, H, 0, 0, 192, 192);
@@ -1330,7 +1684,9 @@ function buildPreview() {
   game.newMatch(); const a = game.P1, b = game.P2, def = CHARACTERS[game.charIdx];
   a.reset(.8); a.facing = 1; a.visDir = .4; a.play(CLIPS.win, { fade: .01 }); a.syncTransform(1);
   b.holder.visible = false;
-  if (!def.portrait) { makePortrait(a, def); buildCards(); }
+  let made = false;
+  for (const c of CHARACTERS) if (!c.portrait) { const t = c === def ? a : new Fighter(loadedAssets[c.id], 1, false); if (t !== a) t.reset(.8); makePortrait(t, c); if (t !== a) t.dispose(); made = true; }
+  if (made) buildCards();
   if (!selStage) {
     selStage = new THREE.Group();
     const ring = new THREE.Mesh(new THREE.RingGeometry(1.15, 1.3, 64), new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: .85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
@@ -1351,9 +1707,10 @@ function setSelectScene() {
 function startFromSelect() {
   if (game.state !== 'select') return; sfx.init(); sfx.play('ui');
   ui.screen('select', false); if (selStage) selStage.visible = false; cssFx.flash(.9, 380); fx.addShake(.3);
-  applyKit(CHARACTERS[game.charIdx]); for (const id of ['face1', 'face2']) { const im = $('#' + id); if (CHARACTERS[game.charIdx].portrait) im.src = CHARACTERS[game.charIdx].portrait; }
-  const v = $('#versus'); $('#vs-n1').textContent = CHARACTERS[game.charIdx].name; $('#vs-n2').textContent = CHARACTERS[game.charIdx].name;
-  $('#vs-tag2').textContent = 'CPU · ' + game.difficulty.toUpperCase(); $('#hud-n2').textContent = CHARACTERS[game.charIdx].name + ' · CPU'; $('#hud-n1').textContent = CHARACTERS[game.charIdx].name;
+  const me = CHARACTERS[game.charIdx], cpu = CHARACTERS[cpuIndex()];
+  applyKit(me); if (me.portrait) $('#face1').src = me.portrait; if (cpu.portrait) $('#face2').src = cpu.portrait;
+  const v = $('#versus'); $('#vs-n1').textContent = me.name; $('#vs-n2').textContent = cpu.name;
+  $('#vs-tag2').textContent = 'CPU · ' + game.difficulty.toUpperCase(); $('#hud-n2').textContent = cpu.name + ' · CPU'; $('#hud-n1').textContent = me.name;
   v.classList.add('show'); void v.offsetWidth; v.classList.add('in'); sfx.play('round');
   game.state = 'versus'; game.newMatch(); const a = game.P1, b = game.P2; a.reset(-2.6); b.reset(2.6);
   setTimeout(() => { v.classList.remove('in'); setTimeout(() => v.classList.remove('show'), 450); applyTouchUI(); game.startRound(); applyTouchUI(); }, 2300);
@@ -1397,7 +1754,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const real = Math.min(.05, (now - last) / 1000); last = now;
   if (game.state === 'loading') return;
-  if (game.state !== 'paused') { clockT += real; game.update(real); ui.update(real); }
+  if (game.state !== 'paused' && !window.__manual) { clockT += real; game.update(real); ui.update(real); }
   renderer.render(scene, camera);
   // adaptive resolution (keeps mobile smooth)
   fpsAcc += real; fpsN++;
@@ -1410,13 +1767,15 @@ function frame(now) {
 
 async function boot() {
   bindUI(); resize(); applyTouchUI();
-  $('#load-error').hidden = true; loadUI.progress(0, 'Loading Saitama…');
+  $('#load-error').hidden = true; loadUI.progress(0, 'Loading fighters…');
   try {
     for (const c of CHARACTERS) loadedAssets[c.id] = await loadCharacter(c);
-    const a = loadedAssets[CHARACTERS[0].id];
-    const have = new Set(Object.keys(a.clips)); const missing = Object.values(CLIPS).filter((n) => !have.has(n));
-    if (!a.info.names.length) console.warn('[Saitama Showdown] The model has no animations – the fighter will use a static pose.');
-    if (missing.length) console.warn('[Saitama Showdown] Missing clips (fallback to Idle):', missing);
+    buildBorrowedClips(loadedAssets);
+    for (const c of CHARACTERS) {
+      const a = loadedAssets[c.id], have = new Set(Object.keys(a.clips)), missing = Object.values(CLIPS).filter((n) => !have.has(n));
+      if (!a.info.names.length) console.warn(`[Anime Showdown] ${c.name} has no animations – the fighter will use a static pose.`);
+      if (missing.length) console.warn(`[Anime Showdown] ${c.name}: missing clips (fallback to Idle):`, missing);
+    }
     loadUI.progress(1, 'Ready!');
     setSelectScene();
     renderer.compile(scene, camera);
