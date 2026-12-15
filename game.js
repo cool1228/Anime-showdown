@@ -14,8 +14,12 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 // To add / swap fighters: edit this list (the GLB must have a Mixamo-style rig;
 // animation names used by the combat system are listed in CLIPS below).
 const CHARACTERS = [
-  { id: 'saitama', name: 'SAITAMA', title: 'THE HERO', file: 'assets/characters/saitama.glb', height: 1.75 },
+  { id: 'saitama', name: 'SAITAMA', title: 'THE HERO', file: 'assets/characters/saitama.glb', height: 1.75,
+    stats: { power: 100, speed: 78, guard: 64 },
+    kit: { light: 'NORMAL PUNCH', heavy: 'SERIOUS PUNCH', special: 'CONSECUTIVE PUNCHES', ult: 'SERIOUS SERIES' },
+    desc: { light: 'Fast 3-hit string with a launching finisher', heavy: 'Charged, cinematic one-shot with super armor', special: 'Accelerating barrage of mixed punches · 30 EN', ult: 'Full-energy cinematic finisher · 100 EN' } },
 ];
+const ROSTER_SLOTS = 3;           // select screen shows empty slots as OPEN SLOT until a fighter is added above
 const CPU_TINT = true;             // tint the CPU's copy so you can tell the two Saitamas apart
 const ARENA_X = 8.6;               // half width of the arena
 const ARENA_Z = 1.45;              // half depth (limited 3D depth movement)
@@ -430,6 +434,7 @@ const cssFx = {
   flash(op = .85, ms = 120) { const e = $('#fx-flash'); e.style.transition = 'none'; e.style.opacity = op; requestAnimationFrame(() => { e.style.transition = `opacity ${ms}ms ease-out`; e.style.opacity = 0; }); },
   invert(ms = 90) { const e = $('#fx-invert'); e.style.transition = 'none'; e.style.opacity = 1; setTimeout(() => { e.style.transition = 'opacity .12s'; e.style.opacity = 0; }, ms); },
   vignette(on) { $('#fx-vignette').classList.toggle('on', on); },
+  bars(on) { const e = $('#fx-bars'); if (e) e.classList.toggle('on', on); },
   speed(on) { $('#fx-speed').classList.toggle('on', on); },
 };
 
@@ -470,31 +475,61 @@ function loadCharacter(def) {
       from the clip data: the moment the fist reaches full extension)
    --------------------------------------------------------------------- */
 const MOVES = {
-  light1: { clip: CLIPS.jab, speed: 1.75, fade: .05, dur: .48, chainFrom: .2, next: 'light2', lunge: { v: 3.4, d: .14 }, swing: .02,
-    hits: [{ t: .13, dmg: 36, reach: 1.55, push: 1.4, stun: .36, pow: 1, en: 4 }] },
-  light2: { clip: CLIPS.cross, speed: 1.75, fade: .05, dur: .56, chainFrom: .26, next: 'light3', lunge: { v: 3.8, d: .16 }, swing: .08,
-    hits: [{ t: .18, dmg: 44, reach: 1.65, push: 1.8, stun: .4, pow: 1, en: 4 }] },
-  light3: { clip: CLIPS.hook, speed: 1.15, fade: .05, dur: .74, lunge: { v: 6.2, d: .26 }, after: CLIPS.hookRec, afterAt: .38, swing: .06,
-    hits: [{ t: .24, dmg: 66, reach: 2.0, launch: true, kb: 6.5, pow: 2, en: 6 }] },
-  heavy: { clip: CLIPS.overhand, speed: 1.1, fade: .1, dur: 1.0, lunge: { v: 2.6, d: .34 }, swing: .22, cam: true,
-    hits: [{ t: .36, dmg: 165, reach: 2.15, launch: true, kb: 12.5, pow: 3, en: 10, wave: true, heavy: true }] },
-  special: { clip: CLIPS.jab, hold: true, fade: .08, dur: 1.65, chase: { from: .18, to: 1.25, v: 7.5 }, swing: .1, barrage: true, hits: [], anims: [] },
+  // NORMAL PUNCH string: jab -> cross -> launching hook. Each hit has its own torso pose + camera nudge.
+  light1: { clip: CLIPS.jab, speed: 1.8, fade: .05, dur: .46, chainFrom: .2, next: 'light2', lunge: { v: 3.6, d: .14 }, swing: .02,
+    pose: [[0, { S1: [.04, -.3, 0], H: [0, -.1, 0], Hd: [.04, .1, 0] }], [.11, { S1: [.1, .34, 0], S2: [0, .16, 0], H: [0, .14, 0], Hd: [-.02, -.1, 0] }], [.46, {}]],
+    hits: [{ t: .12, dmg: 36, reach: 1.55, push: 1.4, stun: .36, pow: 1, en: 4, nudge: .3 }] },
+  light2: { clip: CLIPS.cross, speed: 1.8, fade: .05, dur: .54, chainFrom: .26, next: 'light3', lunge: { v: 4.0, d: .16 }, swing: .08,
+    pose: [[0, { S1: [.04, .3, 0], H: [0, .1, 0] }], [.15, { S1: [.14, -.4, 0], S2: [0, -.2, 0], H: [0, -.16, 0], Hd: [-.03, .12, 0] }], [.54, {}]],
+    hits: [{ t: .17, dmg: 44, reach: 1.65, push: 1.8, stun: .4, pow: 1, en: 4, nudge: .45 }] },
+  light3: { clip: CLIPS.hook, speed: 1.15, fade: .05, dur: .78, lunge: { v: 6.4, d: .26 }, after: CLIPS.hookRec, afterAt: .4, swing: .06,
+    pose: [[0, { S1: [.18, -.55, 0], S: [.1, -.3, 0], H: [0, -.25, 0], Hd: [.1, .1, 0] }], [.12, { S1: [.28, -.7, 0], S: [.12, -.4, 0], H: [0, -.32, 0] }], [.26, { S1: [.12, .6, 0], S: [0, .35, 0], H: [0, .3, 0], Hd: [-.06, -.18, 0] }], [.78, {}]],
+    hits: [{ t: .25, dmg: 70, reach: 2.0, launch: true, kb: 6.8, pow: 2, en: 6, cam: 'fin', nudge: .8 }] },
+
+  // SERIOUS PUNCH: cinematic wind-up (slow-mo, close-up, super armor) -> release -> impact pause -> return
+  heavy: { clip: CLIPS.overhand, hold: true, fade: .2, dur: 1.4, cinematic: true, armor: .56, lunge: { v: 3.2, d: .12 }, swing: .44, cam: true,
+    anims: [{ t: 0, clip: CLIPS.overhand, speed: 0, time: .22, fade: .22 }, { t: .5, clip: CLIPS.overhand, speed: 1.7, time: .22, fade: .03 }],
+    pose: [[0, {}], [.16, { S: [.22, -.35, 0], S1: [.3, -.6, 0], S2: [.08, -.25, 0], H: [.16, -.28, 0], Hd: [.16, .15, 0] }], [.5, { S: [.26, -.4, 0], S1: [.34, -.68, 0], S2: [.08, -.3, 0], H: [.2, -.32, 0], Hd: [.18, .15, 0] }],
+      [.6, { S: [.05, .45, 0], S1: [.12, .85, 0], S2: [0, .3, 0], H: [.04, .38, 0], Hd: [-.06, -.2, 0] }], [1.35, {}]],
+    ev: [{ t: 0, e: 'spStart' }, { t: .5, e: 'spRelease' }, { t: 1.12, e: 'spEnd' }],
+    hits: [{ t: .64, dmg: 175, reach: 2.25, launch: true, kb: 13, pow: 3, en: 10, wave: true, heavy: true, cin: 'spHit' }] },
+
+  // CONSECUTIVE PUNCHES: accelerating barrage — mixed jab / cross / hook, torso alternates, camera tightens every hit
+  special: { clip: CLIPS.jab, hold: true, fade: .08, dur: 2.2, chase: { from: .18, to: 1.6, v: 7.8 }, swing: .1, barrage: true, hits: [], anims: [], ev: [] },
 };
-// build the consecutive-punch barrage (8 quick hits + a finishing blow)
 (() => {
-  const m = MOVES.special; const start = .24, gap = .112;
-  for (let i = 0; i < 8; i++) {
-    m.anims.push({ t: start + i * gap, clip: i % 2 ? CLIPS.cross : CLIPS.jab, speed: 3.8, time: i % 2 ? .1 : .06, fade: .025 });
-    m.hits.push({ t: start + i * gap + .055, dmg: 21, reach: 1.7, push: .5, stun: .3, pow: 1, en: 2, rapid: true });
-  }
-  const tf = start + 8 * gap + .08;
-  m.anims.push({ t: tf, clip: CLIPS.overhand, speed: 2.3, time: .12, fade: .05 });
-  m.hits.push({ t: tf + .14, dmg: 62, reach: 1.9, launch: true, kb: 10, pow: 3, en: 8, heavy: true });
+  const m = MOVES.special, seq = [CLIPS.jab, CLIPS.cross, CLIPS.hook, CLIPS.jab, CLIPS.cross, CLIPS.hook, CLIPS.cross, CLIPS.jab, CLIPS.hook, CLIPS.cross];
+  let t = .24;
+  seq.forEach((clip, i) => {
+    const side = i % 2 ? -1 : 1, hook = clip === CLIPS.hook, sp = hook ? 3.0 + i * .1 : 3.4 + i * .17, off = hook ? .09 : .055;
+    m.anims.push({ t, clip, speed: sp, time: hook ? .02 : (clip === CLIPS.jab ? .06 : .1), fade: .025,
+      o: { S: [.04 + i * .012, side * .18, 0], S1: [.1 + i * .02, side * (.34 + i * .02), 0], S2: [0, side * .2, 0], H: [0, side * .14, 0], Hd: [.05, -side * .12, 0] } });
+    m.hits.push({ t: t + off, dmg: 18 + Math.round(i * 1.6), reach: 1.75, push: .5, stun: .3, pow: i >= 7 ? 2 : 1, en: 2, rapid: true, cam: i, nudge: .15 + i * .03 });
+    t += Math.max(.088, .138 - i * .006);
+  });
+  m.anims.push({ t: t + .02, clip: CLIPS.overhand, speed: 2.3, time: .12, fade: .05, o: { S: [.12, .4, 0], S1: [.2, .8, 0], S2: [0, .3, 0], H: [0, .35, 0], Hd: [-.08, -.2, 0] } });
+  m.hits.push({ t: t + .02 + .15, dmg: 72, reach: 1.95, launch: true, kb: 11, pow: 3, en: 8, heavy: true, cam: 'fin', nudge: 1 });
+  m.chase.to = t; m.dur = t + .02 + .15 + .6;
 })();
 
 /* ---------------------------------------------------------------------
    8. FIGHTER
    --------------------------------------------------------------------- */
+// Procedural pose layer: bone offsets (radians) laid over the clip so every move gets its own
+// anticipation / strike / recovery instead of just replaying one clip faster.
+const PB = { H: 'mixamorigHips', S: 'mixamorigSpine', S1: 'mixamorigSpine1', S2: 'mixamorigSpine2', Hd: 'mixamorigHead', RA: 'mixamorigRightArm', LA: 'mixamorigLeftArm' };
+const POSE_KEYS = Object.keys(PB);
+const ease = (t) => t * t * (3 - 2 * t);
+function samplePose(keys, t) { // keys: [[time, { S1:[x,y,z], ... }], ...]
+  if (t <= keys[0][0]) return keys[0][1];
+  for (let i = 1; i < keys.length; i++) {
+    if (t > keys[i][0]) continue;
+    const a = keys[i - 1], b = keys[i], k = ease(clamp((t - a[0]) / ((b[0] - a[0]) || 1), 0, 1)), o = {};
+    for (const n of POSE_KEYS) { const p = a[1][n], q = b[1][n]; if (!p && !q) continue; const P = p || [0, 0, 0], Q = q || [0, 0, 0]; o[n] = [lerp(P[0], Q[0], k), lerp(P[1], Q[1], k), lerp(P[2], Q[2], k)]; }
+    return o;
+  }
+  return keys[keys.length - 1][1];
+}
 const CONTROL_STATES = new Set(['idle', 'run', 'jump', 'block']);
 class Fighter {
   constructor(asset, side, isCPU) {
@@ -517,6 +552,7 @@ class Fighter {
     this.mixer = new THREE.AnimationMixer(this.model);
     this.actions = {}; this.cur = null; this.curName = '';
     this.proc = []; // procedural bone offsets currently applied
+    this.po = {}; for (const n of POSE_KEYS) this.po[n] = V3(); this.curO = null; this.dbg = null; this.armorT = 0; this.evIdx = 0;
     this.buf = {}; this.intent = { move: 0, depth: 0, block: false };
     this.visAngle = side * (Math.PI / 2 - .2);
     this.reset(side * -3);
@@ -526,7 +562,7 @@ class Fighter {
     this.hp = MAX_HP; this.hpTrail = MAX_HP; this.energy = 0; this.cd = { heavy: 0, special: 0, dodge: 0 };
     this.state = 'idle'; this.stateT = 0; this.invuln = 0; this.move = null; this.moveT = 0; this.hitIdx = 0; this.animIdx = 0; this.afterPlayed = false;
     this.animLock = 0; this.flinch = 0; this.blockStun = 0; this.hitT = 0; this.combo = 0; this.lastHit = -9; this.comboTarget = null; this.dodgeDir = 0; this.visDir = null;
-    this.charge = false; this.floatTarget = 0; this.dash = null; this.hitFlip = 0; this.lastDodgeFx = -9; this.buf = {};
+    this.charge = false; this.curO = null; this.armorT = 0; this.evIdx = 0; this.floatTarget = 0; this.dash = null; this.hitFlip = 0; this.lastDodgeFx = -9; this.buf = {};
     this.play(CLIPS.idle, { fade: .01 }); this.syncTransform(1);
   }
   get grounded() { return this.y <= 0.001; }
@@ -549,7 +585,7 @@ class Fighter {
   setState(s) { this.state = s; this.stateT = 0; }
   startMove(name) {
     const m = MOVES[name]; this.move = m; this.moveName = name; this.moveT = 0; this.hitIdx = 0; this.animIdx = 0; this.afterPlayed = false;
-    this.setState('attack');
+    this.setState('attack'); this.evIdx = 0; this.curO = null; this.armorT = m.armor || 0;
     if (m.hold) this.play(m.clip, { loop: false, speed: 0, time: 0, fade: m.fade });
     else this.play(m.clip, { loop: false, speed: m.speed, fade: m.fade, restart: true });
     if (m.cam) { fx.zoom = .5; }
@@ -557,6 +593,7 @@ class Fighter {
     if (name === 'special') { sfx.play('wave'); }
   }
   endMove() {
+    if (this.move && this.move.cinematic) game.cineReset(); this.charge = false; this.curO = null;
     this.move = null;
     if (this.grounded) { this.setState('idle'); this.play(CLIPS.idle, { fade: .15 }); } else { this.setState('jump'); this.play(CLIPS.jumpLoop, { fade: .1 }); }
   }
@@ -570,10 +607,12 @@ class Fighter {
     this.vy = 9.4; this.y = .02; this.setState('jump'); this.play(CLIPS.jumpStart, { loop: false, speed: 2.6, fade: .06 }); sfx.play('jump'); fx.dust(this.x, .1, this.z, 4, 1.4, .6, .6);
   }
   stun(t, push, dir) {
+    if (this.move && this.move.cinematic) game.cineReset(); this.charge = false; this.curO = null;
     this.setState('hit'); this.hitT = t; this.vx = dir * push * 3.2; this.move = null; this.flinch = 1; this.hitFlip ^= 1;
     this.play(this.hitFlip ? CLIPS.hitA : CLIPS.hitB, { loop: false, speed: 1.4, fade: .03, restart: true });
   }
   launch(vx, lift = 0) {
+    if (this.move && this.move.cinematic) game.cineReset(); this.charge = false; this.curO = null;
     this.setState('launched'); this.vx = vx; this.move = null; this.invuln = 0; if (lift > 0 || !this.grounded) this.vy = Math.max(this.vy, lift);
     this.play(CLIPS.knock, { loop: false, speed: .95, fade: .04, restart: true });
   }
@@ -582,7 +621,7 @@ class Fighter {
   update(dt) {
     const foe = this.foe; this.stateT += dt;
     for (const k in this.cd) this.cd[k] = Math.max(0, this.cd[k] - dt);
-    if (this.invuln > 0) this.invuln -= dt; if (this.animLock > 0) this.animLock -= dt;
+    if (this.invuln > 0) this.invuln -= dt; if (this.animLock > 0) this.animLock -= dt; if (this.armorT > 0) this.armorT -= dt;
     if (game.state === 'fight') this.energy = Math.min(100, this.energy + dt * 1.6);
     this.flinch = Math.max(0, this.flinch - dt * 4);
     const I = this.intent;
@@ -668,6 +707,8 @@ class Fighter {
   }
   updateAttack(dt) {
     const m = this.move, foe = this.foe; this.moveT += dt;
+    if (this.charge) this.chargeFx();
+    if (m.ev) while (this.evIdx < m.ev.length && this.moveT >= m.ev[this.evIdx].t) game.moveEvent(this, m.ev[this.evIdx++].e);
     // soft homing on depth so attacks connect in 2.5D
     if (Math.abs(foe.z - this.z) > .04) this.z = damp(this.z, foe.z, 7, dt);
     // horizontal movement: lunge / chase
@@ -678,7 +719,7 @@ class Fighter {
     if (dist < .8 && vx * dx > 0) vx = 0;
     this.vx = vx !== 0 ? vx : damp(this.vx, 0, 12, dt);
     // scripted animation events (barrage)
-    if (m.anims) while (this.animIdx < m.anims.length && this.moveT >= m.anims[this.animIdx].t) { const a = m.anims[this.animIdx++]; this.play(a.clip, { loop: false, speed: a.speed, time: a.time, fade: a.fade, restart: true }); if (a.clip === CLIPS.overhand) sfx.play('swing'); else if (this.animIdx % 2 === 0) sfx.play('swing'); }
+    if (m.anims) while (this.animIdx < m.anims.length && this.moveT >= m.anims[this.animIdx].t) { const a = m.anims[this.animIdx++]; if (a.o !== undefined) this.curO = a.o; this.play(a.clip, { loop: false, speed: a.speed, time: a.time, fade: a.fade, restart: true }); if (a.clip === CLIPS.overhand) sfx.play('swing'); else if (this.animIdx % 2 === 0) sfx.play('swing'); }
     // hit events
     while (this.hitIdx < m.hits.length && this.moveT >= m.hits[this.hitIdx].t) { const h = m.hits[this.hitIdx++]; game.tryHit(this, foe, h, m); if (this.state !== 'attack') return; }
     // chain into the next hit of the normal-punch string
@@ -695,12 +736,13 @@ class Fighter {
       for (let i = 0; i < 3; i++) glowP.emit(lerp(px, this.x, i / 3), rnd(.3, 1.6), this.z + rnd(-.2, .2), 0, rnd(-.3, .3), 0, .28, .55, .1, 1, .95, .7, 0, 0);
       if (k >= 1) this.dash = null;
     }
-    if (this.charge) {
-      const c = V3(this.x, 1.0, this.z + .2);
-      for (let i = 0; i < 3; i++) { const a = rnd(0, 6.28), r = rnd(1.1, 1.8); glowP.emit(c.x + Math.cos(a) * r, c.y + Math.sin(a) * r * .9, c.z + rnd(-.3, .3), -Math.cos(a) * r * 2.6, -Math.sin(a) * r * 2.3, 0, .55, .18, .03, 1, .88, .5, 0, 0); }
-      glowP.emit(this.x + rnd(-.4, .4), .05, this.z + rnd(-.3, .3), rnd(-.3, .3), rnd(3, 6), 0, .7, .22, .04, 1, .9, .6, 0, .5);
-      fx.addShake(.045);
-    }
+    if (this.charge) this.chargeFx();
+  }
+  chargeFx() {
+    const c = V3(this.x, 1.0, this.z + .2);
+    for (let i = 0; i < 3; i++) { const a = rnd(0, 6.28), r = rnd(1.1, 1.8); glowP.emit(c.x + Math.cos(a) * r, c.y + Math.sin(a) * r * .9, c.z + rnd(-.3, .3), -Math.cos(a) * r * 2.6, -Math.sin(a) * r * 2.3, 0, .55, .18, .03, 1, .88, .5, 0, 0); }
+    glowP.emit(this.x + rnd(-.4, .4), .05, this.z + rnd(-.3, .3), rnd(-.3, .3), rnd(3, 6), 0, .7, .22, .04, 1, .9, .6, 0, .5);
+    fx.addShake(.045);
   }
   hitEffectsBones() { return this.bones['mixamorigRightHand'] || this.bones['mixamorigLeftHand'] || null; }
 
@@ -717,7 +759,16 @@ class Fighter {
   postAnim() {
     const add = (name, ax, ay, az) => { const b = this.bones[name]; if (!b) return; const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(ax, ay, az)); b.quaternion.multiply(q); this.proc.push({ bone: b, inv: q.clone().invert() }); };
     if (this.flinch > 0.01) { const f = this.flinch; add('mixamorigSpine1', -.45 * f, .15 * f * (this.hitFlip ? 1 : -1), 0); add('mixamorigHead', -.35 * f, 0, 0); }
-    if (this.charge) { const s = Math.sin(clockT * 70) * .02; add('mixamorigSpine1', .08 + s, 0, s); add('mixamorigHead', -.12, 0, 0); }
+    if (this.charge) { const s = Math.sin(clockT * 70) * .02; add('mixamorigSpine1', .05 + s, 0, s); add('mixamorigHead', -.08, 0, 0); }
+    // move pose layer (smoothed so it never pops)
+    let tgt = this.dbg;
+    if (!tgt && ((this.state === 'attack' && this.move) || this.state === 'ult')) tgt = this.curO || (this.move && this.move.pose ? samplePose(this.move.pose, this.moveT) : null);
+    const k = Math.min(1, (this.lastDt || .016) * 22);
+    for (const n of POSE_KEYS) {
+      const c = this.po[n], t = tgt && tgt[n];
+      if (t) { c.x += (t[0] - c.x) * k; c.y += (t[1] - c.y) * k; c.z += (t[2] - c.z) * k; } else c.multiplyScalar(1 - k);
+      if (c.lengthSq() > 1e-6) add(PB[n], c.x, c.y, c.z);
+    }
   }
   dispose() { scene.remove(this.holder); this.mixer.stopAllAction(); this.materials.forEach((m) => m.dispose()); }
 }
@@ -776,6 +827,15 @@ class Brain {
 /* ---------------------------------------------------------------------
    10. UI / HUD
    --------------------------------------------------------------------- */
+const ICONS = {
+  fist: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M5.5 9.5A2.5 2.5 0 0 1 8 7h8.5A3.5 3.5 0 0 1 20 10.5V15a4.5 4.5 0 0 1-4.5 4.5H9A3.5 3.5 0 0 1 5.5 16z"/><path fill="none" stroke="rgba(0,0,0,.45)" stroke-width="1.3" stroke-linecap="round" d="M9.3 7.2v4.3M12.6 7v4.5M15.9 7.4v4"/></svg>',
+  strike: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 1.5l2.7 6.3 6.8.6-5.2 4.5 1.6 6.7L12 15.9 6.1 19.6l1.6-6.7L2.5 8.4l6.8-.6z"/></svg>',
+  flurry: '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M3 6.5h11M6 12h15M3 17.5h11"/></g><circle cx="19.5" cy="6.5" r="2" fill="currentColor"/><circle cx="19" cy="17.5" r="2" fill="currentColor"/></svg>',
+  burst: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 .8l2.2 6 5.6-3-2.8 5.7 6 1.9-6 1.9 2.8 5.7-5.6-3-2.2 6-2.2-6-5.6 3 2.8-5.7-6-1.9 6-1.9L4.2 3.8l5.6 3z"/></svg>',
+  dash: '<svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M5 5l7 7-7 7M13 5l7 7-7 7"/></svg>',
+  jump: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 3.5l7.5 8.5h-4.5v8h-6v-8H4.5z"/></svg>',
+  guard: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2l8 3v6c0 5-3.4 8.7-8 11-4.6-2.3-8-6-8-11V5z"/></svg>',
+};
 const ui = {
   el: {
     hp1: $('#hp1'), hp2: $('#hp2'), hp1t: $('#hp1t'), hp2t: $('#hp2t'), en1: $('#en1'), en2: $('#en2'), timer: $('#timer'), combo: $('#combo'), comboN: $('#combo-n'), comboD: $('#combo-d'),
@@ -785,6 +845,7 @@ const ui = {
   init() {
     for (let i = 0; i < 14; i++) { const e = document.createElement('div'); e.className = 'floater'; this.el.floaters.appendChild(e); this.floaterPool.push({ e, t: 0, p: V3(), dur: 1 }); }
     this.btns = { heavy: $('[data-press=heavy]'), special: $('[data-press=special]'), dodge: $('[data-press=dodge]'), ult: $('[data-press=ult]') };
+    this.ab = {}; document.querySelectorAll('#abil .ab').forEach((e) => { this.ab[e.dataset.slot] = { e, u: e.querySelector('u') }; });
     this.cu = { heavy: this.btns.heavy.querySelector('u'), special: this.btns.special.querySelector('u'), dodge: this.btns.dodge.querySelector('u') };
   },
   screen(id, on) { const e = $('#' + id); if (on) { e.classList.add('fade'); requestAnimationFrame(() => e.classList.add('show')); } else { e.classList.remove('show'); setTimeout(() => !e.classList.contains('show') && e.classList.remove('fade'), 380); } },
@@ -818,6 +879,15 @@ const ui = {
     const set = (u, v) => u.style.setProperty('--cd', (clamp(v, 0, 1) * 100).toFixed(0) + '%');
     set(this.cu.heavy, a.cd.heavy / CD.heavy); set(this.cu.special, a.cd.special / CD.special); set(this.cu.dodge, a.cd.dodge / CD.dodge);
     this.btns.special.classList.toggle('off', a.energy < SPECIAL_COST); this.btns.ult.classList.toggle('ready', a.energy >= 100);
+    this.btns.ult.style.setProperty('--en', a.energy.toFixed(0) + '%');
+    this.btns.heavy.classList.toggle('ready', a.cd.heavy <= 0); this.btns.special.classList.toggle('ready', a.energy >= SPECIAL_COST && a.cd.special <= 0);
+    const A = this.ab; // desktop ability bar
+    if (A.heavy) {
+      set(A.heavy.u, a.cd.heavy / CD.heavy); set(A.special.u, a.cd.special / CD.special); set(A.dodge.u, a.cd.dodge / CD.dodge);
+      A.heavy.e.classList.toggle('ready', a.cd.heavy <= 0); A.special.e.classList.toggle('off', a.energy < SPECIAL_COST); A.special.e.classList.toggle('ready', a.energy >= SPECIAL_COST && a.cd.special <= 0);
+      A.ult.e.classList.toggle('ready', a.energy >= 100); A.ult.e.style.setProperty('--en', a.energy.toFixed(0) + '%');
+      A.light.e.classList.toggle('on', a.state === 'attack' && a.moveName && a.moveName.startsWith('light'));
+    }
     // combo auto-hide
     if (this.comboHide > 0 && this.comboHide < 90) { this.comboHide -= dt; if (this.comboHide <= 0) this.el.combo.classList.remove('show'); }
     // floaters
@@ -840,6 +910,31 @@ const game = {
   P1: null, P2: null, brain: null, ult: null, ultFx: null, endT: 0, slowT: 0, stats: { maxCombo: 0, dmg: 0, time: 0 }, sayT: 0, charIdx: 0, floatText: null,
 
   say(t) { if (clockT - this.sayT < .8) return; this.sayT = clockT; ui.floater(t, V3(this.P1.x, 2.4, this.P1.z), 'blk'); },
+  /* ---- scripted move events (cinematic Serious Punch) ---- */
+  moveEvent(f, e) {
+    const foe = f.foe;
+    if (e === 'spStart') {
+      this.timeScale = .5; this.slowT = 0; f.charge = true; cssFx.bars(true); cssFx.vignette(true); sfx.charge();
+      camState.cine = { kind: 'spWind', att: f, vic: foe, age: 0 };
+      ui.banner(CHARACTERS[this.charIdx].kit.heavy, 'ult', '', false);
+      fx.crack(f.x, f.z, 2.8); rings.spawn(V3(f.x, .05, f.z), true, .3, 2.6, .55, 0xfff0b0, .7); fx.addShake(.12);
+    } else if (e === 'spRelease') {
+      this.timeScale = 1; this.slowT = 0; f.charge = false; cssFx.speed(true); cssFx.flash(.35, 140); sfx.play('wave');
+      camState.cine = { kind: 'spSwing', att: f, vic: foe, age: 0 }; fx.dust(f.x, .1, f.z, 8, 3, .8, 1); fx.addShake(.25); fx.fovKick = 4;
+    } else if (e === 'spEnd') { this.cineReset(); }
+  },
+  spImpact(att, vic, p, dir) {
+    fx.hitStop(.24); this.timeScale = .22; this.slowT = .55; cssFx.speed(false); cssFx.invert(110); cssFx.flash(1, 480);
+    camState.cine = { kind: 'spImpact', att, vic, ttl: 1.05, age: 0 };
+    rings.spawn(p, false, .5, 9, .6, 0xfff2c0, 1); rings.spawn(p, false, .3, 5, .45, 0xffffff, 1);
+    rings.spawn(V3(vic.x, .05, vic.z), true, .5, 10, .8, 0xffe9a0, .9);
+    fx.crack(vic.x, vic.z, 6.5); fx.debrisBurst(vic.x, vic.z, 46, 9); fx.dust(vic.x, .2, vic.z, 24, 6, 2.4, 1.5);
+    for (let i = 0; i < 40; i++) { const an = rnd(0, 6.28), sp = rnd(5, 14); glowP.emit(p.x, p.y, p.z, Math.cos(an) * sp, Math.sin(an) * sp, rnd(-3, 3), rnd(.3, .7), .22, .02, 1, .95, .7, 5, 1.5); }
+    sfx.play('boom'); sfx.play('flash'); fx.addShake(1.1); fx.fovKick = 7; fx.zoom = 1.3; skyMat.uniforms.flash.value = .8;
+  },
+  cineReset() {
+    if (!this.ult) { this.timeScale = 1; this.slowT = 0; cssFx.bars(false); cssFx.vignette(false); cssFx.speed(false); if (camState.cine && camState.cine.kind !== 'ko') camState.cine = null; }
+  },
   canUlt(a, v) { return !['dead', 'ult', 'ultVictim', 'launched', 'down', 'getup', 'win'].includes(v.state) && Math.abs(a.x - v.x) < 14 && this.state === 'fight'; },
 
   /* ---- hit resolution ---- */
@@ -872,6 +967,7 @@ const game = {
       ui.floater(Math.round(dmg), V3(p.x, p.y + .4, p.z), 'blk'); att.energy = Math.min(100, att.energy + 2); vic.energy = Math.min(100, vic.energy + 3);
       return true;
     }
+    const armored = vic.armorT > 0 && !h.heavy && vic.hp - dmg * .5 > 0; if (armored) dmg *= .5;
     dmg = Math.round(dmg); vic.hp = Math.max(0, vic.hp - dmg);
     att.energy = Math.min(100, att.energy + (h.en || 4)); vic.energy = Math.min(100, vic.energy + dmg * .045 + 1);
     if (att === this.P1) { this.stats.dmg += dmg; this.stats.maxCombo = Math.max(this.stats.maxCombo, att.combo); }
@@ -881,10 +977,15 @@ const game = {
     fx.impact(p, pow, dir, pow >= 3 ? 0xfff0b0 : 0xffe9a0);
     sfx.play(pow >= 2 ? 'hitH' : 'hitL');
     fx.addShake(.05 + pow * .09); fx.hitStop(h.rapid ? .03 : .04 + pow * .035);
+    if (h.nudge) fx.zoom = Math.max(fx.zoom, h.nudge);
     if (pow >= 3) { fx.zoom = Math.max(fx.zoom, .9); fx.fovKick = 3; cssFx.flash(.35, 160); }
+    if (h.cam != null && !this.ult) camState.cine = h.cam === 'fin' ? { kind: 'fin', att, vic, ttl: h.heavy ? .7 : .42, age: 0 } : { kind: 'bar', j: h.cam, att, vic, ttl: .45, age: 0 };
+    if (h.cam === 'fin' && h.heavy) { this.slowT = .45; this.timeScale = .3; fx.hitStop(.12); }
+    if (h.cin === 'spHit') this.spImpact(att, vic, p, dir);
     // reaction
     const forceLaunch = h.launch || !vic.grounded || att.combo >= 7 || vic.hp <= 0;
-    if (forceLaunch) { vic.launch(dir * (h.kb || 6), h.lift || (vic.grounded ? 0 : 2)); if (pow >= 3) { fx.rings = null; rings.spawn(V3(vic.x, .05, vic.z), true, .5, 4, .45, 0xfff0c0, .8); fx.dust(vic.x, .15, vic.z, 12, 3, 1, 1.1); } }
+    if (armored) { vic.flinch = 1; vic.vx = dir * 1.2; }
+    else if (forceLaunch) { vic.launch(dir * (h.kb || 6), h.lift || (vic.grounded ? 0 : 2)); if (pow >= 3) { fx.rings = null; rings.spawn(V3(vic.x, .05, vic.z), true, .5, 4, .45, 0xfff0c0, .8); fx.dust(vic.x, .15, vic.z, 12, 3, 1, 1.1); } }
     else vic.stun(h.stun || .35, h.push || 1, dir);
     if (vic.hp <= 0 && this.state === 'fight') this.onKO(att, vic);
     return true;
@@ -935,7 +1036,7 @@ const game = {
   startRound() {
     const a = this.P1, b = this.P2;
     a.reset(-2.6); b.reset(2.6); a.energy = b.energy = 30; a.foe = b; b.foe = a; this.timer = ROUND_TIME; this.timeScale = 1; this.waves = []; this.ult = null; this.timeoutWinner = null;
-    camState.cine = null; cssFx.vignette(false); cssFx.speed(false);
+    camState.cine = null; cssFx.vignette(false); cssFx.speed(false); cssFx.bars(false);
     this.state = 'intro'; this.introT = 0; this.introStage = 0; ui.pips(); ui.el.hud.classList.add('show');
     ui.el.combo.classList.remove('show');
     ui.banner(`ROUND ${this.round}`, '', this.round === 1 && this.wins[0] + this.wins[1] === 0 ? 'FIRST TO ' + ROUNDS_TO_WIN + ' WINS' : '', false); sfx.play('round');
@@ -966,7 +1067,8 @@ const game = {
     const cx = () => (a.x + v.x) / 2;
     ev(0, () => {
       a.play(CLIPS.overhand, { loop: false, speed: 0, time: .22, fade: .25 }); v.play(CLIPS.idle, { speed: .15, fade: .2 });
-      ui.banner('SERIOUS SERIES', 'ult', 'マジシリーズ', true); cssFx.vignette(true); a.charge = true; sfx.charge(); this.timeScale = 1;
+      ui.banner(CHARACTERS[this.charIdx].kit.ult, 'ult', 'マジシリーズ', true); cssFx.vignette(true); cssFx.bars(true); a.charge = true; sfx.charge(); this.timeScale = 1;
+      a.curO = { S: [.2, -.25, 0], S1: [.26, -.45, 0], H: [.12, -.2, 0], Hd: [.14, .1, 0] };
       camState.cine = { kind: 'charge' }; fx.crack(a.x, a.z, 3.2);
     });
     ev(.45, () => { fx.crack(a.x, a.z, 4.6); fx.debrisBurst(a.x, a.z, 14, 5); rings.spawn(V3(a.x, .05, a.z), true, .4, 3.6, .6, 0xfff0b0, .7); });
@@ -977,7 +1079,11 @@ const game = {
     });
     for (let i = 0; i < 6; i++) {
       const T = 1.13 + i * .165;
-      ev(T, () => { a.play(i % 2 ? CLIPS.cross : CLIPS.jab, { loop: false, speed: 3.0, time: i % 2 ? .12 : .06, fade: .02, restart: true }); sfx.play('swing'); });
+      const UC = [CLIPS.jab, CLIPS.cross, CLIPS.hook, CLIPS.cross, CLIPS.jab, CLIPS.hook][i], side = i % 2 ? -1 : 1;
+      ev(T, () => {
+        a.curO = { S: [.06, side * .2, 0], S1: [.12 + i * .02, side * .4, 0], S2: [0, side * .2, 0], H: [0, side * .15, 0], Hd: [.04, -side * .12, 0] };
+        a.play(UC, { loop: false, speed: UC === CLIPS.hook ? 2.6 : 3.0, time: UC === CLIPS.hook ? .02 : (UC === CLIPS.jab ? .06 : .12), fade: .02, restart: true }); sfx.play('swing');
+      });
       ev(T + .05, () => {
         const p = V3(v.x - f * .1, v.y + 1.1 + rnd(-.2, .25), v.z + .5);
         const dmg = 38 + i * 2; v.hp = Math.max(1, v.hp - dmg); this.stats.dmg += a === this.P1 ? dmg : 0;
@@ -992,11 +1098,15 @@ const game = {
     }
     ev(2.2, () => {
       a.play(CLIPS.overhand, { loop: false, speed: 1, time: 0, fade: .08, restart: true }); this.timeScale = .45; cssFx.vignette(true);
-      camState.cine = { kind: 'windup' }; glowP.emit(a.x, 1.3, a.z + .3, 0, 0, 0, .6, 3, .1, 1, .9, .5, 0, 0);
+      camState.cine = { kind: 'face', att: a, vic: v, age: 0 }; glowP.emit(a.x, 1.3, a.z + .3, 0, 0, 0, .6, 3, .1, 1, .9, .5, 0, 0);
+      a.curO = { S: [.26, -.4, 0], S1: [.34, -.72, 0], S2: [.08, -.3, 0], H: [.2, -.34, 0], Hd: [.18, .15, 0] };
     });
+    ev(2.38, () => { camState.cine = { kind: 'windup' }; });
     ev(2.2 + .4, () => {
       // THE PUNCH
-      this.timeScale = .2; this.hitStop = .08; const px = v.x, pz = v.z;
+      this.timeScale = .2; this.hitStop = .14; const px = v.x, pz = v.z;
+      a.curO = { S: [.05, .45, 0], S1: [.12, .9, 0], S2: [0, .3, 0], H: [.04, .4, 0], Hd: [-.06, -.2, 0] };
+      ui.banner(CHARACTERS[this.charIdx].kit.heavy, 'ult', 'マジパンチ', true);
       const dmg = 300; v.hp = Math.max(0, v.hp - dmg); this.stats.dmg += a === this.P1 ? dmg : 0;
       v.floatTarget = 0; v.setState('launched'); v.vx = f * 30; v.y = Math.max(v.y, .4); v.vy = 3; v.invuln = 0;
       v.play(CLIPS.knock, { loop: false, speed: .9, fade: .03, restart: true });
@@ -1011,9 +1121,10 @@ const game = {
       camState.cine = { kind: 'impact' };
     });
     ev(2.75, () => { this.timeScale = 1; });
-    ev(3.5, () => {
-      a.invuln = 0; a.combo = 0; this.ult = null; if (a.state === 'ult') { a.setState('idle'); a.play(CLIPS.idle, { fade: .2 }); }
-      cssFx.vignette(false); cssFx.speed(false); camState.cine = null; ui.endCombo();
+    ev(3.2, () => { camState.cine = { kind: 'crane', att: a, vic: v, age: 0 }; a.curO = null; });
+    ev(4.5, () => {
+      a.invuln = 0; a.combo = 0; this.ult = null; a.curO = null; if (a.state === 'ult') { a.setState('idle'); a.play(CLIPS.idle, { fade: .2 }); }
+      cssFx.vignette(false); cssFx.speed(false); cssFx.bars(false); camState.cine = null; ui.endCombo();
       if (v.hp <= 0) this.onKO(a, v);
     });
     this.ult = U;
@@ -1028,11 +1139,14 @@ const game = {
   updateCamera(dt, real) {
     const a = this.P1, b = this.P2, c = camera;
     let tp, tl, tf = 32;
-    const cine = camState.cine;
+    if (camState.cine && camState.cine.ttl != null) { camState.cine.ttl -= real; if (camState.cine.ttl <= 0) camState.cine = null; }
+    if (camState.cine) camState.cine.age = (camState.cine.age || 0) + real;
+    const cine = camState.cine; let roll = 0;
     const aspect = c.aspect;
     if (this.state === 'select') {
       camState.orbit += real * .22; const o = Math.sin(camState.orbit) * .5;
-      tp = V3(1.3 + Math.sin(o) * 1.0, 1.25, 7.4); tl = V3(.8, .95, 0); tf = 30;
+      tp = V3(-.1 + Math.sin(o) * 1.4, 1.3 + Math.sin(camState.orbit * .7) * .08, 6.4); tl = V3(.28, 1.0, 0); tf = 30;
+      if (selStage) { selStage.rotation.y += real * .6; selStage.children[0].material.opacity = .6 + Math.sin(clockT * 3) * .25; }
     } else if (a && b) {
       const spread = Math.abs(a.x - b.x), mid = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
       const tanH = Math.tan(THREE.MathUtils.degToRad(tf) / 2);
@@ -1043,8 +1157,17 @@ const game = {
       tp = V3(mid + Math.sin(clockT * .25) * .35, 1.55 + hy * .22 + dist * .012, mz + dist - fx.zoom * 1.3);
       tl = V3(mid, (tOn ? .5 : 1.0) + hy * .3, mz);
       if (cine) {
-        const f = this.ult ? this.ult.f : 1, A = this.ult ? this.ult.a : a, V = this.ult ? this.ult.v : b;
+        const A = cine.att || (this.ult ? this.ult.a : a), V = cine.vic || (this.ult ? this.ult.v : b), f = cine.att ? cine.att.facing : (this.ult ? this.ult.f : 1), age = cine.age || 0;
         switch (cine.kind) {
+          // --- Serious Punch: slow push-in on the fighter, side dolly on the release, low dutch angle on the impact ---
+          case 'spWind': tp = V3(A.x + f * (2.4 - age * .45), 1.25, A.z + 5.0 - age * .55); tl = V3(A.x - f * .05, 1.2, A.z); tf = 27 - age * 2.5; roll = -f * .03; break;
+          case 'spSwing': tp = V3(A.x - f * 2.2, 1.0, A.z + 4.3); tl = V3(A.x + f * 2.4, 1.2, A.z); tf = 31; roll = f * .02; break;
+          case 'spImpact': tp = V3(V.x - f * 2.4 + age * f * .5, .8 + age * .35, V.z + 3.0 + age * .5); tl = V3(V.x + f * .6, 1.2, V.z); tf = 23 + age * 3; roll = f * .07; break;
+          // --- punch finishers + barrage tracking ---
+          case 'fin': tp = V3(V.x - f * 2.6, 1.15, V.z + 3.7); tl = V3(V.x + f * .4, 1.2, V.z); tf = 24; roll = -f * .045; break;
+          case 'bar': { const j = cine.j, M = (A.x + V.x) / 2, side = j % 2 ? 1 : -1; tp = V3(M - f * (1.9 - Math.min(j, 7) * .12) + side * .35, 1.15 + (j % 3) * .12, A.z + 5.3 - Math.min(j, 8) * .22); tl = V3(M + f * .5, 1.2, A.z); tf = 30 - Math.min(j, 8) * .8; roll = side * .022; break; }
+          case 'face': tp = V3(A.x + f * 1.2, 1.62, A.z + 1.95); tl = V3(A.x + f * .02, 1.6, A.z); tf = 17; roll = -f * .03; break;
+          case 'crane': tp = V3(V.x - f * 5.2 - age * f * .4, 3.6 + age * .3, V.z + 9.8); tl = V3(V.x + f * 5, .9, V.z); tf = 34; break;
           case 'charge': tp = V3(A.x + f * .5, 1.35, A.z + 4.1); tl = V3(A.x + f * .3, 1.2, A.z); tf = 24; break;
           case 'dash': tp = V3((A.x + V.x) / 2 - f * 1.5, 1.3, A.z + 6.5); tl = V3((A.x + V.x) / 2, 1.1, A.z); tf = 34; break;
           case 'barrage': { const j = cine.j; tp = V3(V.x - f * (1.2 + (j % 3) * .4), 1.0 + (j % 2) * .45, V.z + 3.8 - (j % 2) * .6); tl = V3(V.x, 1.2 + V.y * .5, V.z); tf = 26 + (j % 3) * 3; break; }
@@ -1056,13 +1179,15 @@ const game = {
     }
     tf += fx.fovKick * -1;
     if (camState.snap) { camState.pos.copy(tp); camState.lookAt.copy(tl); camState.fov = tf; camState.snap = false; }
-    const rate = cine ? (cine.kind === 'barrage' || cine.kind === 'dash' ? 16 : 6) : 5.5;
+    const FAST = { barrage: 1, dash: 1, fin: 1, bar: 1, spImpact: 1, spSwing: 1, face: 1 };
+    const rate = cine ? (FAST[cine.kind] ? 15 : cine.kind === 'spWind' ? 3.2 : 6) : 5.5;
+    camState.roll = damp(camState.roll || 0, roll, 9, real);
     camState.pos.x = damp(camState.pos.x, tp.x, rate, real); camState.pos.y = damp(camState.pos.y, tp.y, rate, real); camState.pos.z = damp(camState.pos.z, tp.z, rate, real);
     camState.lookAt.x = damp(camState.lookAt.x, tl.x, rate + 2, real); camState.lookAt.y = damp(camState.lookAt.y, tl.y, rate + 2, real); camState.lookAt.z = damp(camState.lookAt.z, tl.z, rate + 2, real);
     camState.fov = damp(camState.fov, tf, rate, real);
     c.position.copy(camState.pos);
     const s = fx.shake; if (s > .002) c.position.add(V3(rnd(-1, 1) * s, rnd(-1, 1) * s * .7, rnd(-1, 1) * s * .4));
-    c.lookAt(camState.lookAt);
+    c.lookAt(camState.lookAt); if (Math.abs(camState.roll) > .0005) c.rotateZ(camState.roll);
     if (Math.abs(c.fov - camState.fov) > .01) { c.fov = camState.fov; c.updateProjectionMatrix(); }
     glowP.mat.uniforms.scale.value = smokeP.mat.uniforms.scale.value = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(c.fov) / 2));
     sky.position.copy(c.position);
@@ -1124,7 +1249,7 @@ const game = {
 };
 ui.init();
 const held = { left: false, right: false, up: false, down: false, block: false };
-window.__game = { game, held, CHARACTERS, THREE, scene, camera, renderer, fx, ui, MOVES };
+window.__game = { game, held, CHARACTERS, THREE, scene, camera, renderer, fx, ui, MOVES, camState, cssFx, Fighter };
 
 /* ---------------------------------------------------------------------
    12. INPUT  (keyboard + multi-touch buttons)
@@ -1162,22 +1287,78 @@ let lastTap = 0; document.addEventListener('touchend', (e) => { const n = Date.n
    13. MENUS / FLOW
    --------------------------------------------------------------------- */
 let touchMode = 'auto'; // auto | on | off
-function applyTouchUI() { const show = touchMode === 'on' || (touchMode === 'auto' && IS_TOUCH); const playing = ['intro', 'fight', 'roundEnd', 'paused'].includes(game.state) || (game.state === 'paused'); ui.el.touch.classList.toggle('on', show && playing); $('#btn-touch').textContent = 'TOUCH CONTROLS: ' + touchMode.toUpperCase(); }
+function applyTouchUI() { const show = touchMode === 'on' || (touchMode === 'auto' && IS_TOUCH); const playing = ['intro', 'fight', 'roundEnd', 'paused'].includes(game.state) || (game.state === 'paused'); ui.el.touch.classList.toggle('on', show && playing); ui.el.hud.classList.toggle('desk', !(show && playing)); $('#btn-touch').textContent = 'TOUCH CONTROLS: ' + touchMode.toUpperCase(); }
+const LBL = { light: 'ATTACK', heavy: 'HEAVY', special: 'SPECIAL', ult: 'ULTIMATE' }, ICK = { light: 'fist', heavy: 'strike', special: 'flurry', ult: 'burst' };
+function injectIcons() { document.querySelectorAll('[data-ic]').forEach((e) => { e.innerHTML = ICONS[e.dataset.ic] || ''; }); }
+function applyKit(c) { document.querySelectorAll('[data-kit]').forEach((e) => { e.textContent = c.kit[e.dataset.kit]; }); }
+function buildCards() {
+  const cards = $('#cards'); cards.innerHTML = '';
+  for (let i = 0; i < ROSTER_SLOTS; i++) {
+    const c = CHARACTERS[i], b = document.createElement('button');
+    if (!c) { b.className = 'ccard empty'; b.disabled = true; b.innerHTML = '<div class="pt"><span>+</span></div><div class="nm">OPEN SLOT</div>'; }
+    else { b.className = 'ccard' + (i === game.charIdx ? ' on' : ''); b.innerHTML = `<div class="pt">${c.portrait ? `<img src="${c.portrait}" alt="">` : `<span>${c.name[0]}</span>`}</div><div class="nm">${c.name}</div>`; b.onclick = () => selectChar(i); }
+    cards.appendChild(b);
+  }
+}
+function showCharInfo(c) {
+  $('#ci-name').textContent = c.name; $('#ci-sub').textContent = c.title;
+  $('#st-p').style.setProperty('--v', c.stats.power + '%'); $('#st-s').style.setProperty('--v', c.stats.speed + '%'); $('#st-g').style.setProperty('--v', c.stats.guard + '%');
+  $('#ci-moves').innerHTML = ['light', 'heavy', 'special', 'ult'].map((k) => `<div class="mv ${k}"><span class="ic">${ICONS[ICK[k]]}</span><div><em>${LBL[k]}</em><b>${c.kit[k]}</b><small>${c.desc[k]}</small></div></div>`).join('');
+}
+function selectChar(i) {
+  if (!CHARACTERS[i] || game.state !== 'select') return;
+  const changed = game.charIdx !== i; game.charIdx = i; sfx.play('ui'); cssFx.flash(.45, 260); fx.addShake(.12);
+  buildCards(); showCharInfo(CHARACTERS[i]); if (changed) buildPreview(); camState.snap = true;
+}
+// face close-up from the live model → used for roster cards and HUD chips
+function makePortrait(f, def) {
+  try {
+    f.mixer.update(.4); f.model.updateMatrixWorld(true);
+    const head = f.bones['mixamorigHead']; if (!head) return;
+    const hp = head.getWorldPosition(V3()), r = f.holder.rotation.y, fov = camera.fov;
+    f.holder.rotation.y = .3; f.holder.updateMatrixWorld(true);
+    camera.fov = 18; camera.updateProjectionMatrix(); camera.position.set(hp.x + .18, hp.y + .04, hp.z + 1.6); camera.lookAt(hp.x, hp.y - .01, hp.z);
+    renderer.render(scene, camera);
+    const W = renderer.domElement.width, H = renderer.domElement.height, c2 = document.createElement('canvas'); c2.width = c2.height = 192;
+    c2.getContext('2d').drawImage(renderer.domElement, (W - H) / 2, 0, H, H, 0, 0, 192, 192);
+    def.portrait = c2.toDataURL('image/jpeg', .85);
+    f.holder.rotation.y = r; camera.fov = fov; camera.updateProjectionMatrix();
+  } catch (e) { console.warn('portrait failed', e); }
+}
+let selStage = null;
+function buildPreview() {
+  game.newMatch(); const a = game.P1, b = game.P2, def = CHARACTERS[game.charIdx];
+  a.reset(.8); a.facing = 1; a.visDir = .4; a.play(CLIPS.win, { fade: .01 }); a.syncTransform(1);
+  b.holder.visible = false;
+  if (!def.portrait) { makePortrait(a, def); buildCards(); }
+  if (!selStage) {
+    selStage = new THREE.Group();
+    const ring = new THREE.Mesh(new THREE.RingGeometry(1.15, 1.3, 64), new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: .85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = .02; selStage.add(ring);
+    const ring2 = new THREE.Mesh(new THREE.RingGeometry(1.6, 1.64, 64), new THREE.MeshBasicMaterial({ color: 0x46d9ff, transparent: true, opacity: .6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    ring2.rotation.x = -Math.PI / 2; ring2.position.y = .025; selStage.add(ring2);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffa040, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: .75, fog: false }));
+    glow.scale.set(7.5, 7.5, 1); glow.position.set(0, 1.4, -1.4); selStage.add(glow);
+    scene.add(selStage);
+  }
+  selStage.position.set(a.x, 0, a.z); selStage.visible = true; selStage.userData.pulse = 0;
+}
 function setSelectScene() {
-  game.state = 'select'; game.timeScale = 1; ui.el.hud.classList.remove('show'); applyTouchUI(); cssFx.vignette(false); cssFx.speed(false);
-  game.newMatch(); const a = game.P1, b = game.P2;
-  a.reset(-.2); b.reset(2.7); b.z = -.2; a.facing = 1; b.facing = -1; a.syncTransform(1); b.syncTransform(1); b.mixer.update(.7);
+  game.state = 'select'; game.timeScale = 1; ui.el.hud.classList.remove('show'); applyTouchUI(); cssFx.vignette(false); cssFx.speed(false); cssFx.bars(false);
+  buildPreview(); buildCards(); showCharInfo(CHARACTERS[game.charIdx]);
   camState.snap = true; ui.screen('select', true); ui.screen('result', false); ui.screen('pause', false);
 }
 function startFromSelect() {
   if (game.state !== 'select') return; sfx.init(); sfx.play('ui');
-  ui.screen('select', false);
+  ui.screen('select', false); if (selStage) selStage.visible = false; cssFx.flash(.9, 380); fx.addShake(.3);
+  applyKit(CHARACTERS[game.charIdx]); for (const id of ['face1', 'face2']) { const im = $('#' + id); if (CHARACTERS[game.charIdx].portrait) im.src = CHARACTERS[game.charIdx].portrait; }
   const v = $('#versus'); $('#vs-n1').textContent = CHARACTERS[game.charIdx].name; $('#vs-n2').textContent = CHARACTERS[game.charIdx].name;
   $('#vs-tag2').textContent = 'CPU · ' + game.difficulty.toUpperCase(); $('#hud-n2').textContent = CHARACTERS[game.charIdx].name + ' · CPU'; $('#hud-n1').textContent = CHARACTERS[game.charIdx].name;
   v.classList.add('show'); void v.offsetWidth; v.classList.add('in'); sfx.play('round');
   game.state = 'versus'; game.newMatch(); const a = game.P1, b = game.P2; a.reset(-2.6); b.reset(2.6);
   setTimeout(() => { v.classList.remove('in'); setTimeout(() => v.classList.remove('show'), 450); applyTouchUI(); game.startRound(); applyTouchUI(); }, 2300);
 }
+function hideStage() { if (selStage) selStage.visible = false; }
 function togglePause(force) {
   if (game.state === 'paused') { if (force === true) return; game.state = game.prevState; ui.screen('pause', false); applyTouchUI(); return; }
   if (!['fight', 'intro'].includes(game.state)) return;
@@ -1196,8 +1377,7 @@ function bindUI() {
   click('#btn-touch', () => { touchMode = touchMode === 'auto' ? 'on' : touchMode === 'on' ? 'off' : 'auto'; applyTouchUI(); });
   click('#btn-rematch', () => { ui.screen('result', false); game.timeScale = 1; game.newMatch(); game.startRound(); applyTouchUI(); });
   click('#btn-select', () => { ui.screen('result', false); setSelectScene(); });
-  const cards = $('#cards'); cards.innerHTML = '';
-  CHARACTERS.forEach((c, i) => { const b = document.createElement('button'); b.className = 'ccard' + (i === game.charIdx ? ' on' : ''); b.innerHTML = `<div><span>${c.name[0]}</span>${c.name}</div>`; b.onclick = () => { game.charIdx = i; sfx.play('ui'); }; cards.appendChild(b); });
+  injectIcons(); applyKit(CHARACTERS[game.charIdx]);
   $('#sel-hint').textContent = IS_TOUCH ? 'TAP FIGHT TO BEGIN' : 'PRESS ENTER OR CLICK FIGHT';
 }
 

@@ -25,6 +25,7 @@
   <div id="fx-speed"></div>
   <div id="fx-flash"></div>
   <div id="fx-invert"></div>
+  <div id="fx-bars"><i></i><i></i></div>
   <div id="floaters"></div>
 
   <!-- LOADING -->
@@ -51,15 +52,9 @@
       <div class="card-info">
         <div class="ci-name" id="ci-name">SAITAMA</div>
         <div class="ci-sub" id="ci-sub">THE HERO</div>
-        <div class="stat"><b>POWER</b><i style="--v:100%"></i></div>
-        <div class="stat"><b>SPEED</b><i style="--v:78%"></i></div>
-        <div class="stat"><b>GUARD</b><i style="--v:64%"></i></div>
-        <div class="moves">
-          <div><em>ATTACK</em> Normal Punch ×3</div>
-          <div><em>HEAVY</em> Serious Punch</div>
-          <div><em>SPECIAL</em> Consecutive Normal Punches</div>
-          <div><em>ULTIMATE</em> Serious Series</div>
-        </div>
+        <div class="stat"><b>POWER</b><i id="st-p" style="--v:100%"></i></div>
+        <div class="stat"><b>SPEED</b><i id="st-s" style="--v:78%"></i></div>
+        <div class="stat"><b>GUARD</b><i id="st-g" style="--v:64%"></i></div>
       </div>
     </div>
     <div class="sel-right">
@@ -69,6 +64,7 @@
         <button data-d="normal" class="on">NORMAL</button>
         <button data-d="hard">HARD</button>
       </div>
+      <div class="moves" id="ci-moves"></div>
     </div>
     <div class="sel-bottom">
       <button id="btn-fight" class="btn big">FIGHT!</button>
@@ -87,7 +83,7 @@
   <div id="hud">
     <div class="hud-top">
       <div class="hp-wrap left">
-        <div class="name-row"><span id="hud-n1">SAITAMA</span><span class="pips" id="pips1"></span></div>
+        <div class="name-row"><img class="face" id="face1" alt=""><span id="hud-n1">SAITAMA</span><span class="pips" id="pips1"></span></div>
         <div class="hp"><i class="trail" id="hp1t"></i><i class="fill" id="hp1"></i></div>
         <div class="en"><i id="en1"></i><span id="en1-label">ENERGY</span></div>
       </div>
@@ -96,12 +92,19 @@
         <button id="btn-pause" class="icon-btn" aria-label="Pause">❚❚</button>
       </div>
       <div class="hp-wrap right">
-        <div class="name-row"><span class="pips" id="pips2"></span><span id="hud-n2">SAITAMA · CPU</span></div>
+        <div class="name-row"><span class="pips" id="pips2"></span><span id="hud-n2">SAITAMA · CPU</span><img class="face" id="face2" alt=""></div>
         <div class="hp"><i class="trail" id="hp2t"></i><i class="fill" id="hp2"></i></div>
         <div class="en"><i id="en2"></i><span>ENERGY</span></div>
       </div>
     </div>
     <div id="combo" class="combo"><b id="combo-n">0</b><span>HITS</span><em id="combo-d"></em></div>
+    <div id="abil">
+      <div class="ab" data-slot="light"><span class="ic" data-ic="fist"></span><b data-kit="light"></b><kbd>J</kbd><u></u></div>
+      <div class="ab" data-slot="heavy"><span class="ic" data-ic="strike"></span><b data-kit="heavy"></b><kbd>K</kbd><u></u></div>
+      <div class="ab" data-slot="special"><span class="ic" data-ic="flurry"></span><b data-kit="special"></b><kbd>L</kbd><u></u></div>
+      <div class="ab ult" data-slot="ult"><span class="ic" data-ic="burst"></span><b data-kit="ult"></b><kbd>U</kbd><u></u></div>
+      <div class="ab small" data-slot="dodge"><span class="ic" data-ic="dash"></span><b>DODGE</b><kbd>Q</kbd><u></u></div>
+    </div>
     <div id="banner"></div>
     <div id="banner-sub"></div>
   </div>
@@ -115,13 +118,13 @@
       <button class="tbtn depth" data-hold="down" style="--l:20;--b:24">▼</button>
     </div>
     <div class="cluster">
-      <button class="tbtn atk"  data-press="light"   style="--r:1;--b:2"><b>ATTACK</b></button>
-      <button class="tbtn hvy"  data-press="heavy"   style="--r:20;--b:4"><b>HEAVY</b><u></u></button>
-      <button class="tbtn spc"  data-press="special" style="--r:2;--b:23"><b>SPECIAL</b><u></u></button>
-      <button class="tbtn ult"  data-press="ult"     style="--r:19;--b:24"><b>ULT</b><u></u></button>
-      <button class="tbtn jmp"  data-press="jump"    style="--r:36;--b:9"><b>JUMP</b></button>
-      <button class="tbtn blk"  data-hold="block"    style="--r:35;--b:25"><b>BLOCK</b></button>
-      <button class="tbtn dge"  data-press="dodge"   style="--r:48;--b:17"><b>DODGE</b><u></u></button>
+      <button class="tbtn atk"  data-press="light"   style="--r:1;--b:2"><span class="ic" data-ic="fist"></span><b data-kit="light"></b><u></u></button>
+      <button class="tbtn hvy"  data-press="heavy"   style="--r:20;--b:4"><span class="ic" data-ic="strike"></span><b data-kit="heavy"></b><u></u></button>
+      <button class="tbtn spc"  data-press="special" style="--r:2;--b:23"><span class="ic" data-ic="flurry"></span><b data-kit="special"></b><u></u></button>
+      <button class="tbtn ult"  data-press="ult"     style="--r:19;--b:24"><span class="ic" data-ic="burst"></span><b data-kit="ult"></b><u></u></button>
+      <button class="tbtn jmp"  data-press="jump"    style="--r:36;--b:9"><span class="ic" data-ic="jump"></span><b>JUMP</b></button>
+      <button class="tbtn blk"  data-hold="block"    style="--r:35;--b:25"><span class="ic" data-ic="guard"></span><b>BLOCK</b></button>
+      <button class="tbtn dge"  data-press="dodge"   style="--r:48;--b:17"><span class="ic" data-ic="dash"></span><b>DODGE</b><u></u></button>
     </div>
   </div>
 
