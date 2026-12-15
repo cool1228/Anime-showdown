@@ -1,6 +1,6 @@
-# Saitama Showdown — 3D mobile fighting game (Three.js)
+# Anime Showdown — 3D mobile fighting game (Three.js)
 
-Player Saitama vs CPU Saitama. Best of 3 rounds.
+Pick Saitama or Goku; the CPU fights as the other one. Best of 3 rounds.
 
 ## Run it
 The game loads a GLB, so it must be served over HTTP (double-clicking index.html will NOT work).
@@ -11,7 +11,7 @@ The game loads a GLB, so it must be served over HTTP (double-clicking index.html
 ## Files
 - index.html, style.css, game.js — the game
 - vendor/ — Three.js r160 (bundled locally, no CDN needed)
-- assets/characters/saitama.glb — YOUR model. Replace this file to swap the model.
+- assets/characters/saitama.glb, goku.glb — the fighters. Goku only ships with an Idle animation; the rest of his clips are retargeted from Saitama's at load time (`borrow: 'saitama'`), and his Kamehameha / Ki Blast Barrage / Spirit Bomb / spin kick are built in code (see `GOKU` in game.js).
   The combat system uses these clip names (see CLIPS in game.js): Idle, Walk, Run, Jump_Start,
   Jump_Loop, Jump_Land, Punch_Jab, Punch_Cross, Melee_Hook, Melee_Hook_Rec, OverhandThrow, Roll,
   Hit_Chest, Hit_Head, Hit_Knockback, LayToIdle, Death01, Idle_FoldArms_Loop.
@@ -23,4 +23,4 @@ J attack (tap 3x = combo), K heavy (Serious Punch), L special (Consecutive Punch
 U ultimate (Serious Series, 100 energy), Shift block, Q dodge, Esc pause.
 
 ## Tweaks (top of game.js)
-CPU_TINT (red-tint the CPU copy), DIFFICULTY, MAX_HP, CD (cooldowns), ROUND_TIME, ROUNDS_TO_WIN.
+DIFFICULTY, MAX_HP, CD (cooldowns), ROUND_TIME, ROUNDS_TO_WIN.
